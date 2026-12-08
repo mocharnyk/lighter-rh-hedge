@@ -1,0 +1,1408 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Lighter Hedge</title>
+<link rel="icon" type="image/png" href="/favicon.png?v=2">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<meta name="apple-mobile-web-app-title" content="Lighter Hedge">
+<meta name="theme-color" content="#0a0e14">
+<style>
+/* Soft dark theme borrowed from the OMNI dashboard: graphite surfaces, off-white text, muted accents */
+:root{
+  --bg:#16181d;--panel:#1d2027;--panel-2:#242832;--line:#2b303a;--line-2:#373d49;
+  --text:#d3d6dc;--muted:#98a0ad;--faint:#6f7783;--accent:#7ea6e0;--accent-strong:#5f8bd0;
+  --pos:#7cc69a;--neg:#e08a8a;--warn:#d9b26a;--star:#e3b54f;--radius:10px;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2{margin:0;font-weight:600}h1{font-size:20px}h2{font-size:14px}
+.mono,.num{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scrollx{overflow-x:auto}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:12px}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.warn-t{color:var(--warn)}.r{text-align:right}
+
+/* layout */
+.layout{display:grid;grid-template-columns:220px 1fr;min-height:100%}
+.sidebar{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;position:sticky;top:0;height:100vh}
+.brand{font-weight:700;font-size:16px;display:flex;gap:8px;align-items:center;padding:4px 8px 20px}
+.logo{width:26px;height:26px;border-radius:50%;display:block}
+nav{display:flex;flex-direction:column;gap:2px}
+.nav-item{text-align:left;background:none;border:0;color:var(--muted);padding:10px 12px;border-radius:8px;cursor:pointer;font:inherit;display:flex;justify-content:space-between;align-items:center}
+.nav-item:hover{color:var(--text);background:var(--panel-2)}
+.nav-item.active{color:var(--text);background:var(--panel-2);box-shadow:inset 2px 0 0 var(--accent)}
+.sidebar-foot{margin-top:auto;padding:8px;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+.main{min-width:0}
+.page{padding:20px 24px 40px;display:flex;flex-direction:column;gap:16px}
+.page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.menu-toggle{display:none}
+
+/* cards, kpis */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+.card.flush{padding:0;overflow:hidden}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.card.flush .card-head{padding:14px 16px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+@media (min-width:801px){.kpis.k5{grid-template-columns:repeat(5,minmax(0,1fr))}.kpis.k4{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.kpi-label{color:var(--muted);font-size:12px}
+.kpi-value{font-size:22px;font-weight:600;font-family:var(--mono);margin-top:2px}
+.kpi-sub{color:var(--faint);font-size:12px;margin-top:2px}
+.bar{height:5px;background:var(--panel-2);border-radius:3px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--pos)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.empty{color:var(--muted);padding:18px;text-align:center}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px;margin:8px 0}
+.kv>div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed var(--line);padding:4px 0}
+.kv span{color:var(--muted)}
+
+/* table */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{text-align:left;font-weight:500;color:var(--faint);font-size:12px;padding:9px 10px;border-bottom:1px solid var(--line);background:var(--panel);white-space:nowrap}
+.tbl th.r{text-align:right}
+.tbl td{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);vertical-align:middle}
+.tbl tbody tr.clickable{cursor:pointer}
+.tbl tbody tr.clickable:hover td{background:color-mix(in srgb,var(--panel-2) 70%,transparent)}
+.tbl tbody tr.open td{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.tbl tr.detail td{background:var(--bg);padding:12px 16px 16px}
+.tbl tbody tr:last-child td{border-bottom:0}
+/* auto trader page */
+.auto-status{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.auto-status.ok{border-color:color-mix(in srgb,var(--pos) 45%,transparent)}
+.auto-status.warn{border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.auto-status code{font-family:var(--mono);font-size:12px;color:var(--text)}
+.auto-h{font-size:15px;margin:4px 0 -6px}
+.auto-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.auto-big{display:flex;justify-content:space-between;align-items:baseline;margin:2px 0 8px}
+.auto-big b{font-size:24px;font-family:var(--mono)}
+.auto-rules{margin:8px 0 0;padding-left:18px;line-height:1.6}
+.auto-close{margin-top:12px;width:100%;padding:8px;border-radius:8px;border:1px solid var(--neg, #e5484d);background:transparent;color:var(--neg, #e5484d);font-weight:600;cursor:pointer}
+.auto-close:hover{background:rgba(229,72,77,.12)}
+.auto-close:disabled{opacity:.5;cursor:default}
+tr.faint td{opacity:.55}
+.sym{font-weight:600}
+.sub{color:var(--faint);font-size:11.5px}
+tr.dragging{opacity:.4}
+
+/* badges, dots, buttons */
+.badge{display:inline-block;font-size:11px;font-weight:500;padding:1px 8px;border-radius:999px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap}
+.badge.ok{color:var(--pos);border-color:color-mix(in srgb,var(--pos) 40%,transparent);background:color-mix(in srgb,var(--pos) 10%,transparent)}
+.badge.err{color:var(--neg);border-color:color-mix(in srgb,var(--neg) 40%,transparent);background:color-mix(in srgb,var(--neg) 10%,transparent)}
+.badge.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.badge.acc{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle;background:var(--line-2)}
+.dot.ok{background:var(--pos)}.dot.err{background:var(--neg)}.dot.warn{background:var(--warn)}
+.btn{background:var(--panel-2);color:var(--text);border:1px solid var(--line-2);border-radius:8px;padding:7px 12px;font:inherit;font-weight:500;font-size:13px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.cardbtn{background:none;border:1px solid var(--line-2);color:var(--muted);border-radius:6px;padding:2px 7px;font-size:12px;cursor:pointer}.cardbtn:hover{color:var(--text);border-color:var(--muted)}
+.shot{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+.shot-box{background:var(--panel);border:1px solid var(--line-2);border-radius:var(--radius);padding:14px;max-width:min(920px,100%);width:100%;display:flex;flex-direction:column;gap:12px}
+.shot-box canvas{width:100%;height:auto;border-radius:8px;display:block}
+.shot-box .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.seg{display:inline-flex;background:var(--panel-2);border:1px solid var(--line-2);border-radius:8px;padding:2px}
+.seg button{border:0;background:none;color:var(--muted);padding:5px 10px;border-radius:6px;font:inherit;font-size:12.5px;cursor:pointer}
+.seg button.on{background:var(--panel);color:var(--text);box-shadow:0 0 0 1px var(--line-2)}
+.input,select.input{background:var(--bg);border:1px solid var(--line-2);color:var(--text);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px}
+.input:focus{outline:2px solid color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:-1px}
+.search{position:relative;display:inline-flex;flex:1 1 200px;max-width:280px}
+.search .input{width:100%;padding-right:28px}
+.search .input::-webkit-search-cancel-button{display:none}
+.search button{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--faint);font-size:16px;cursor:pointer;line-height:1}
+.search button:hover{color:var(--text)}
+.field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px}
+.star{border:0;background:none;cursor:pointer;font-size:16px;line-height:1;padding:0;color:var(--faint)}
+.star.on{color:var(--star)}
+.pct{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end}
+.pct i{display:inline-block;width:42px;height:4px;background:var(--panel-2);border-radius:2px;overflow:hidden}
+.pct i b{display:block;height:100%;background:var(--accent)}
+
+/* watchlist drop zone */
+.drop{border:1.5px dashed var(--line-2);border-radius:8px;padding:10px;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.wchips{display:flex;flex-wrap:wrap;gap:6px}
+.wchip{display:inline-flex;align-items:center;gap:6px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:999px;padding:3px 6px 3px 10px;font-weight:600;font-size:12.5px;cursor:grab}
+.wchip button{border:0;background:none;color:var(--faint);cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+.wchip button:hover{color:var(--neg)}
+.log{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.log div{display:flex;gap:10px}.log time{color:var(--faint);font-family:var(--mono);font-size:12px;flex:none}
+details.help{color:var(--muted);font-size:13px}
+details.help summary{cursor:pointer;color:var(--text)}
+details.help p{margin:6px 0}
+svg.poschart{width:100%;height:300px;display:block;user-select:none;touch-action:none}
+.chart-full{position:fixed;inset:12px;z-index:60;overflow:auto;background:var(--panel);border:1px solid var(--line-2);border-radius:var(--radius);padding:16px 18px;box-shadow:0 10px 40px #000a}
+body.has-full{overflow:hidden}
+svg.chart{width:100%;height:320px;display:block;touch-action:none;user-select:none}
+.charttools{display:flex;align-items:center;gap:6px;margin:8px 0 4px;flex-wrap:wrap}
+.charttools button.on{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:700}
+.charttools .gap{width:8px}
+.charttools button{background:var(--panel-2);border:1px solid var(--line-2);color:var(--text);border-radius:6px;width:28px;height:24px;cursor:pointer;font:inherit;line-height:1}
+.charttools button.wide{width:auto;padding:0 8px;font-size:12px}
+.chartleg{font-size:11.5px;color:var(--faint);margin-top:6px;line-height:1.6}
+
+@media (max-width:1100px){.grid2{grid-template-columns:1fr}}
+@media (max-width:800px){
+  body{overflow-x:hidden}
+  .layout{grid-template-columns:1fr}
+  .sidebar{position:fixed;left:0;top:0;z-index:40;width:240px;transform:translateX(-100%);transition:transform .2s}
+  .menu-open .sidebar{transform:none}
+  /* a solid top bar, so the menu button never covers the content while scrolling */
+  .menu-toggle{display:block;position:fixed;top:0;left:0;right:0;height:46px;z-index:45;text-align:right;padding:0 16px;
+    background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    color:var(--text);border:0;border-bottom:1px solid var(--line);border-radius:0;font-size:20px}
+  .page{padding:58px 10px 32px;gap:12px}
+  .card{padding:12px}
+  .card.flush .card-head{padding:12px 12px 0}
+  .card-head .sub.hint{display:none}
+  .tbl td,.tbl th{font-size:13px}
+  .tbl .sub{font-size:11px}
+  .charttools{gap:5px}
+  .charttools button{height:30px;min-width:30px}
+  .charttools .gap{display:none}
+  .chart-full{inset:0;border-radius:0;padding:12px 10px}
+  .search{max-width:none}
+  .kv{grid-template-columns:1fr}
+  .seg button{padding:6px 9px}
+  .kpis{grid-template-columns:1fr 1fr;gap:8px}
+  .kpi{padding:10px 12px}
+  .kpi-value{font-size:17px}
+  .kpi-sub{font-size:11px}
+  .hide-m{display:none}
+  .tbl td,.tbl th{padding:8px 7px}
+}
+
+/* Dark dashboard theme. */
+:root{
+  --bg:#0a0e14;--bg-1:#11161d;--panel:#161b22;--panel-2:#1a2029;--card-hover:#1a2029;
+  --line:rgba(255,255,255,.06);--line-2:rgba(255,255,255,.10);
+  --text:#e6edf3;--muted:#8b949e;--faint:#6e7681;
+  --accent:#58a6ff;--accent-strong:#388bfd;--acc-bg:rgba(88,166,255,.10);
+  --pos:#3fb950;--neg:#ff6b6b;--warn:#d29922;
+  --ok-bg:rgba(63,185,80,.16);--err-bg:rgba(255,107,107,.15);--warn-bg:rgba(210,153,34,.16);--idle-bg:rgba(139,148,158,.14);
+  --radius:18px;--shadow:0 1px 2px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.18);
+}
+body{background:linear-gradient(180deg,var(--bg),var(--bg-1)) fixed;font-family:Inter,Geist,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-feature-settings:"cv11","ss01"}
+.card,.kpi{box-shadow:var(--shadow);transition:background .15s,border-color .15s}
+.kpi:hover{background:var(--card-hover);border-color:var(--line-2)}
+.kpi-value,.auto-big b{font-family:inherit;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sidebar{background:rgba(10,14,20,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.nav-item{border-radius:10px}
+.nav-item:hover{background:rgba(255,255,255,.04)}
+.nav-item.active{background:var(--acc-bg);box-shadow:inset 3px 0 0 var(--accent)}
+.badge{border:0;background:var(--idle-bg)}
+.badge.ok{background:var(--ok-bg)}.badge.err{background:var(--err-bg)}.badge.warn{background:var(--warn-bg)}.badge.acc{background:var(--acc-bg)}
+.dot.ok{box-shadow:0 0 8px rgba(63,185,80,.6)}.dot.err{box-shadow:0 0 8px rgba(255,107,107,.6)}.dot.warn{box-shadow:0 0 8px rgba(210,153,34,.6)}
+.btn,.charttools button{background:rgba(255,255,255,.02);border-color:var(--line-2);border-radius:10px}
+.btn:hover,.charttools button:hover,.cardbtn:hover{background:var(--acc-bg);border-color:rgba(88,166,255,.35)}
+.btn.primary{background:#238636;border-color:#2ea043;color:#fff}.btn.primary:hover{background:#2a9a40;border-color:#2ea043}
+.auto-close{background:none;border-color:rgba(255,107,107,.6);color:var(--neg);border-radius:10px}.auto-close:hover{background:var(--err-bg)}
+.charttools button.on{background:var(--accent);border-color:var(--accent);color:#0a0e14}
+.seg{border-radius:10px;background:rgba(255,255,255,.02)}
+.seg button{position:relative}
+.seg button.on{background:var(--acc-bg);box-shadow:none;color:var(--text)}
+.seg button.on::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:3px;border-radius:3px;background:var(--accent)}
+.input,select.input{border-radius:10px;background:rgba(255,255,255,.02)}
+.input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.shot-box,.chart-full{box-shadow:var(--shadow)}
+.shot{background:rgba(0,0,0,.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.auto-status.ok{border-color:rgba(63,185,80,.35)}.auto-status.warn{border-color:rgba(210,153,34,.45)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:800px){.sidebar{background:rgba(10,14,20,.92)}}
+.panel-link{display:block;margin:10px 0 0;padding:10px 12px;border-top:1px solid var(--line);color:var(--text);font-weight:600;text-decoration:none;border-radius:10px}
+.panel-link:hover{background:var(--acc-bg);color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="layout" id="layout">
+  <aside class="sidebar">
+    <div class="brand"><img class="logo" src="/favicon.png?v=2" alt="">Lighter Hedge</div>
+    <nav id="nav">
+      <button class="nav-item" data-page="overview">Огляд</button>
+      <button class="nav-item" data-page="boosts">Бусти тижня <span id="navboost"></span></button>
+      <button class="nav-item" data-page="scan">Сканер</button>
+      <button class="nav-item" data-page="pos">Позиції <span id="navpos"></span></button>
+      <button class="nav-item" data-page="stats">Статистика</button>
+      <button class="nav-item" data-page="auto">🤖 Авто-трейдер <span id="navauto"></span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div><span class="dot" id="dot"></span><span id="upd">завантаження…</span></div>
+      <div class="faint">RH ↔ Core · дані Lighter</div>
+    </div>
+  </aside>
+  <button class="menu-toggle" id="menu" aria-label="Меню">☰</button>
+  <main class="main"><div class="page" id="page"></div></main>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const store = {
+  get(k, d){ try { const v = localStorage.getItem('lh.'+k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v){ try { localStorage.setItem('lh.'+k, JSON.stringify(v)); } catch {} },
+};
+const S = {
+  page: (p => p === 'journal' ? 'stats' : p)(store.get('page', 'overview')), statsView: store.get('statsView', 'day'), size: store.get('size', null), win: store.get('win', 12),
+  cls: store.get('clsf', 'all'), view: store.get('view', 'all'),
+  ctype: store.get('ctype', 'line'), tf: store.get('tf', 60),   // chart: line or candles of tf seconds
+  scan: null, pos: null, watch: [], opens: new Set(store.get('opens', [])),   // several scanner rows can be expanded at once
+  dragging: false, q: '',
+};
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sgn = v => v >= 0 ? '+' : '−';
+const fmt = (v, d=1) => v == null ? '—' : sgn(v) + Math.abs(v).toFixed(d);
+const usd = (v, d=2) => v == null ? '—' : sgn(v) + '$' + Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const money = v => v == null ? '—' : '$' + Math.round(v).toLocaleString('en-US');
+const tone = v => v == null ? '' : v >= 0 ? 'pos' : 'neg';
+const SIG = {'входити':'ok','дорого':'warn','виходити':'err','тонкий стакан':'err'};
+const CLS = {all:'Усі', 'акція':'Акції', 'pre-IPO':'Pre-IPO', etf:'ETF і сировина', 'крипта':'Крипта'};
+const dirShort = d => d.replace('шорт RH / лонг Core','шорт RH · лонг Core').replace('лонг RH / шорт Core','лонг RH · шорт Core');
+
+async function getJSON(url, opt){ const r = await fetch(url, {cache:'no-store', ...opt}); if (!r.ok) throw new Error(r.status); return r.json(); }
+
+// --- navigation ---
+function go(p){ S.page = p; store.set('page', p); $('#layout').classList.remove('menu-open'); render(); refresh(); }
+document.querySelectorAll('.nav-item').forEach(b => b.onclick = () => go(b.dataset.page));
+$('#menu').onclick = () => $('#layout').classList.toggle('menu-open');
+
+// --- data ---
+async function refresh(){
+  if (S.dragging || S.chartBusy) return;
+  try {
+    const q = new URLSearchParams({window: S.win}); if (S.size) q.set('size', S.size);
+    const [scan, pos, boosts, picks, journal] = await Promise.all([getJSON('/api/scanner?' + q), getJSON('/api/positions'),
+      S.page === 'boosts' || !S.boosts ? getJSON('/api/boosts') : Promise.resolve(S.boosts),
+      S.page === 'boosts' || S.page === 'overview' || !S.picks ? getJSON('/api/picks') : Promise.resolve(S.picks),
+      S.page === 'stats' ? getJSON('/api/journal') : Promise.resolve(S.journal)]);
+    const stats = S.page === 'stats' ? await getJSON('/api/stats').catch(() => S.stats) : S.stats;
+    S.auto = await getJSON('/api/auto').catch(() => S.auto);
+    S.guard = await getJSON('/api/guard').catch(() => S.guard);
+    if (S.page === 'stats' && S.openDay) { try { S.dayData = {...(S.dayData || {}), [S.openDay]: await getJSON('/api/day?day=' + S.openDay)}; } catch {} }
+    if (S.dragging || S.chartBusy) return;
+    S.scan = scan; S.pos = pos; S.boosts = boosts; S.picks = picks; S.journal = journal; S.stats = stats; S.watch = scan.watchlist || [];
+    const ages = Object.values(pos.feeds || {}); const bad = ages.some(a => a == null || a > 60);
+    $('#dot').className = 'dot ' + (bad ? 'err' : 'ok');
+    $('#upd').textContent = (bad ? 'дані запізнюються · ' : 'живі дані · ') + new Date().toLocaleTimeString('uk-UA');
+    render();
+  } catch { $('#dot').className = 'dot err'; $('#upd').textContent = 'немає зв\'язку'; }
+}
+
+// --- watchlist (shared with the Telegram bot) ---
+async function saveWatch(list){
+  S.watch = [...new Set(list)].sort(); render();
+  try { S.watch = (await getJSON('/api/watchlist', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({symbols: S.watch})})).symbols; } catch {}
+  render();
+}
+const toggleWatch = s => saveWatch(S.watch.includes(s) ? S.watch.filter(x => x !== s) : [...S.watch, s]);
+const starBtn = s => `<button class="star ${S.watch.includes(s)?'on':''}" data-star="${esc(s)}" title="${S.watch.includes(s)?'Прибрати з вибраного':'У вибране для Telegram'}">${S.watch.includes(s)?'★':'☆'}</button>`;
+
+// --- boosts bits ---
+const repOf = s => S.scan?.reports?.[s] || null;
+const reportBadge = s => { const r = repOf(s); if (!r || !r.this_week) return '';
+  return ` <span class="badge ${r.rel==='вже був'?'':'warn'}" title="Звіт ${esc(r.day_label)}, ${esc(r.when)} — earnings-буст тижня">📊 ${esc(r.rel)}</span>`; };
+const premCell = p => p == null ? '<span class="faint">—</span>' :
+  `<span class="pct num ${p>=80?'pos':p>=60?'warn-t':'neg'}">${Math.round(p)}%<i><b style="width:${Math.round(p)}%;background:${p>=80?'var(--pos)':p>=60?'var(--warn)':'var(--neg)'}"></b></i></span>`;
+// in the entry zone: how big a leg the books take with the cycle within the alert cap
+const maxSize = r => r.max_usd == null ? '' : r.max_usd > 0
+  ? `<div class="sub num pos" title="По стакану обох бірж: найбільший розмір на ногу, за якого коло коштує не більше ліміту сповіщень">до ${rate(r.max_usd)} по стакану</div>`
+  : `<div class="sub warn-t" title="Навіть $250 на ногу дає коло дорожче за ліміт сповіщень">стакан не тримає</div>`;
+const rate = v => v == null ? '—' : v >= 1000 ? '$' + (v/1000).toFixed(v >= 10000 ? 0 : 1) + 'K' : '$' + Math.round(v);
+
+// --- shared bits ---
+const sigBadge = s => `<span class="badge ${SIG[s]||''}">${esc(s)}</span>`;
+const pctCell = p => p == null ? '<span class="faint">—</span>' : `<span class="pct num">${Math.round(p*100)}%<i><b style="width:${Math.round(p*100)}%"></b></i></span>`;
+const kpi = (label, value, sub, cls='', extra='') => `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-value ${cls}">${value}</div><div class="kpi-sub">${sub}</div>${extra}</div>`;
+const marginBar = p => `<div class="bar"><i style="width:${Math.min(100,p)}%;background:${p>=70?'var(--neg)':p>=50?'var(--warn)':'var(--pos)'}"></i></div>`;
+const MODE = {off:['вимкнено','','⏸'], dry:['тест (dry)','warn-t','🧪'], live:['LIVE','pos','⚡']};
+
+function marketRow(r, cols){
+  const open = S.opens.has(r.sym);
+  return `<tr class="clickable ${open?'open':''}" draggable="true" data-sym="${esc(r.sym)}">
+    <td style="width:28px">${starBtn(r.sym)}</td>
+    <td><span class="sym">${esc(r.sym)}</span> <span class="sub">${esc(r.cls_label)}</span>${reportBadge(r.sym)}<div class="sub">${esc(dirShort(r.dir_label))}${r.boosted?' · 2.5x':''}</div></td>
+    <td>${sigBadge(r.signal)}</td>
+    <td class="r"><span class="num ${tone(r.expected_usd)}">${usd(r.expected_usd)}</span><div class="sub num">${fmt(r.expected_bps)} bps</div>${maxSize(r)}</td>
+    ${cols > 4 ? `<td class="r hide-m">${pctCell(r.pct)}</td><td class="r hide-m num ${tone(r.funding_day_usd)}">${usd(r.funding_day_usd)}</td>` : ''}
+  </tr>${open ? `<tr class="detail"><td colspan="${cols+1}">${detail(r)}</td></tr>` : ''}`;
+}
+
+function detail(r){
+  return `<div class="kv">
+      <div><span>Напрямок</span><b>${esc(r.dir_label)}</b></div>
+      <div><span>Вхід зараз</span><b class="num ${tone(r.entry_bps)}">${fmt(r.entry_bps)} bps</b></div>
+      <div><span>Вихід зараз</span><b class="num ${tone(r.exit_bps)}">${fmt(r.exit_bps)} bps</b></div>
+      <div><span>Коло туди-назад зараз</span><b class="num ${tone(r.now_rt_bps)}">${fmt(r.now_rt_bps)} bps</b></div>
+      <div><span>Спред / медіана</span><b class="num">${fmt(r.spread_bps)} / ${fmt(r.median_bps)}</b></div>
+      <div><span>Краще за вікно</span><b class="num">${r.pct==null?'—':Math.round(r.pct*100)+'%'}${r.z!=null?' · z '+r.z.toFixed(1):''}</b></div>
+      <div><span>На $10k обсягу</span><b class="num ${tone(r.per10k_usd)}">${usd(r.per10k_usd)}</b></div>
+      <div><span>Фандинг / добу</span><b class="num ${tone(r.funding_day_usd)}">${usd(r.funding_day_usd)}</b></div>
+      <div><span>Глибина ±0.1%</span><b class="num">${money(r.depth_usd)}</b></div>
+      <div><span>Обсяг RH 24г</span><b class="num">${money(r.volume_rh)}</b></div>
+      <div><span>Premium на RH</span>${premCell(S.scan?.premium?.[r.sym])}</div>
+      <div><span>Звіт</span><b>${repOf(r.sym) ? esc(repOf(r.sym).day_label + ', ' + repOf(r.sym).when) : '—'}</b></div>
+    </div>
+    ${chartCard(r.sym, 'scan-' + r.sym, `class="chart" id="chart-${esc(r.sym)}" data-scan="${esc(r.sym)}"`)}`;
+}
+
+// --- spread charts (scanner detail + positions): one renderer, live 1-second data, zoom, pan, hover ---
+// Each chart has a state {data:{points}, at, view:[t0,t1]|null, hover, drag, follow}. view = null → whole range.
+const CHS = {};                             // scanner detail charts by symbol
+const PC = {};                              // position charts by symbol
+const TICKS = [10, 30, 60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+
+function mergeTicks(hist, tk){
+  if (!tk || !tk.length) return hist;
+  const first = tk[0][0];
+  return hist.filter(p => p[0] < first - 9).concat(tk);   // history comes in 10-second steps
+}
+
+// even density on screen without flicker: buckets have a "round" width (1s, 2s, 5s … 1h) aligned to
+// absolute time, so the live edge moving does not reshuffle history; each bucket is drawn as its average
+// (a calm line on any screen width; the candles mode shows every spike)
+const BUCKETS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+function bucketize(pts, a, b, maxN){
+  const want = (b - a) / maxN, step = BUCKETS.find(s => s >= want) || 3600, out = [];
+  let key = null, sum = 0, n = 0, t0 = 0;
+  const flush = () => { if (n) out.push([t0 + step / 2, sum / n]); };
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p[0] < a) { if (pts[i + 1] && pts[i + 1][0] >= a) out.push(p); continue; }
+    if (p[0] > b) break;
+    const k = Math.floor(p[0] / step);
+    if (k !== key) { flush(); key = k; t0 = k * step; sum = 0; n = 0; }
+    sum += p[1]; n++;
+  }
+  flush();
+  // the very last point is "now": always draw the line up to it
+  const tail = pts.at(-1);
+  if (tail && tail[0] >= a && tail[0] <= b) { if (out.length && out.at(-1)[0] > tail[0]) out.pop(); out.push(tail); }
+  return out;
+}
+
+// candles: [t0, open, high, low, close] per tf-second bucket aligned to the clock
+const CANDLE_TFS = [[10, '10с'], [30, '30с'], [60, '1хв'], [300, '5хв']];
+function candles(pts, a, b, tf){
+  const out = [];
+  for (const [t, v] of pts) {
+    if (t < a - tf) continue;
+    if (t > b) break;
+    const k = t - ((t % tf) + tf) % tf, c = out.at(-1);
+    if (c && c[0] === k) { c[2] = Math.max(c[2], v); c[3] = Math.min(c[3], v); c[4] = v; }
+    else out.push([k, c ? c[4] : v, Math.max(v, c ? c[4] : v), Math.min(v, c ? c[4] : v), v]);   // open = previous close: no gaps
+  }
+  return out;
+}
+// the chosen timeframe, or the next bigger one when zoomed out too far to see candles of that size
+function effectiveTf(span, plotW){
+  const fit = [10, 30, 60, 300].find(s => s >= S.tf && span / s <= plotW / 1.5);
+  return fit || 300;   // never coarser than 5 minutes
+}
+const tfLabel = s => s < 60 ? s + 'с' : s < 3600 ? s / 60 + 'хв' : s / 3600 + 'год';
+
+function chartCard(sym, key, attrs){
+  return `<div class="card ${S.fullChart === key ? 'chart-full' : ''}" style="margin-top:12px">
+    <div class="card-head"><h2>Спред ${esc(sym)}</h2><span class="sub hint">RH − Core, bps · колесо — масштаб · тягни — прокрутка · подвійний клік — увесь період</span></div>
+    ${chartTools(key)}
+    <svg ${attrs} data-key="${esc(key)}" data-h="300"></svg>
+    <div class="chartleg"><span style="color:var(--pos)">●</span> вхід (кожен шматок) · <span style="color:var(--accent)">○</span> часткове закриття ·
+      <span style="color:var(--pos)">■</span> зона входу · <span style="color:var(--warn)">■</span> зона виходу (як у сповіщеннях: за останню 1 год; для відкритої позиції — з моменту входу) ·
+      <span style="color:var(--faint)">· ·</span> медіана · <span style="color:var(--accent)">- -</span> коло в 0 (позиція) · <span style="color:var(--warn)">- -</span> вихід в 0 (новий вхід)</div></div>`;
+}
+
+function chartTools(key){
+  return `<div class="charttools"><span class="sub" style="margin-right:auto"><span class="pos">● наживо</span> · посекундно за останню годину · <span data-zoomlbl="${esc(key)}">—</span></span>
+    <button data-chart="${esc(key)}" data-zoom="line" class="wide ${S.ctype === 'line' ? 'on' : ''}">лінія</button>
+    ${CANDLE_TFS.map(([s, l]) => `<button data-chart="${esc(key)}" data-zoom="tf" data-tf="${s}" class="wide ${S.ctype === 'candle' && S.tf === s ? 'on' : ''}" title="Свічки ${l}">${l}</button>`).join('')}
+    <span class="gap"></span>
+    <button data-chart="${esc(key)}" data-zoom="15m" class="wide">15хв</button><button data-chart="${esc(key)}" data-zoom="1h" class="wide">1г</button>
+    <button data-chart="${esc(key)}" data-zoom="in">+</button><button data-chart="${esc(key)}" data-zoom="out">−</button>
+    <button data-chart="${esc(key)}" data-zoom="reset" class="wide">усе</button>
+    <button data-chart="${esc(key)}" data-zoom="full" class="wide" title="На весь екран (Esc — назад)">${S.fullChart === key ? '✕ згорнути' : '⤢ на весь екран'}</button></div>`;
+}
+
+// o: {dir, median, be, marks:[{ts,add,label}], now}
+function renderSpread(svg, st, o){
+  const pts = st.data?.points || [];
+  if (pts.length < 2) { svg.innerHTML = '<text x="10" y="20" fill="var(--faint)" font-size="12">Ще немає історії спреду</text>'; return; }
+  const isFull = S.fullChart === svg.dataset.key;
+  const H = isFull ? Math.max(320, window.innerHeight - 190) : (+svg.dataset.h || 300);
+  svg.style.height = H + 'px';
+  const W = svg.clientWidth || 700, narrow = W < 520, P = narrow ? 34 : 46, R = narrow ? 70 : 96, B = 24, T = 10;
+  const L = narrow ? {zero: '0', med: 'мед', be: 'в 0', xp: 'коло 0', now: ''} : {zero: '0 · ціни рівні', med: 'медіана', be: 'вихід в 0', xp: 'коло в 0', now: 'зараз '};
+  const full = futureRange(pts);
+  const last = pts.at(-1)[0];
+  const view = st.view || [full[0], last + (last - full[0]) * (narrow ? 0.03 : 0.06)];
+  const plotW = W - P - R;
+  const X = t => P + (t - view[0]) / ((view[1] - view[0]) || 1) * plotW;
+  st._g = {P, plotW, view, full, W};
+  const isC = S.ctype === 'candle', tf = isC ? effectiveTf(view[1] - view[0], plotW) : 0;
+  const cs = isC ? candles(pts, view[0], view[1], tf) : null;
+  const vis = isC ? cs.map(c => [c[0] + tf / 2, c[4]]) : bucketize(pts, view[0], view[1], Math.max(60, Math.floor(plotW / (narrow ? 2.5 : 2))));
+  if (!vis.length) vis.push(pts.at(-1));
+  // zones from the whole range: entry = best 20% for opening this side, exit = best 20% for closing it
+  const sorted = pts.map(p => p[1]).sort((a, b) => a - b), q = f => sorted[Math.min(sorted.length - 1, Math.floor(f * sorted.length))];
+  const q20 = st.zones ? st.zones.q20 : q(0.35), q80 = st.zones ? st.zones.q80 : q(0.65), d = o.dir;
+  const now = pts.at(-1)[1];
+  const vy = isC ? cs.flatMap(c => [c[2], c[3]]) : vis.map(p => p[1]);
+  if (!vy.length) vy.push(now);
+  let y0 = Math.min(...vy), y1 = Math.max(...vy);
+  for (const v of [o.median, o.be, o.xp, now, q20, q80]) if (v != null) { y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
+  if (y0 <= 0 + (y1 - y0) * 0.6 && y1 >= 0 - (y1 - y0) * 0.6) { y0 = Math.min(y0, 0); y1 = Math.max(y1, 0); }   // show "prices equal" when close
+  const pad = Math.max((y1 - y0) * 0.07, 0.3); y0 -= pad; y1 += pad;
+  // manual price scale (drag the right axis like in TradingView): ys = stretch factor, yc = centre
+  if ((st.ys && st.ys !== 1) || st.yc != null) {
+    const c = st.yc ?? (y0 + y1) / 2, half = (y1 - y0) / 2 / (st.ys || 1);
+    y0 = c - half; y1 = c + half;
+  }
+  st._g = {...st._g, y0, y1, plotH: H - B - T};
+  const Y = v => T + (y1 - Math.max(y0, Math.min(y1, v))) / (y1 - y0) * (H - B - T);
+  const font = 'font-size="10" fill="var(--faint)" font-family="ui-monospace,monospace"';
+  const band = (lo, hi, color, label, labelTop) => {
+    const a = Y(Math.min(hi, y1)), b = Y(Math.max(lo, y0)); if (b - a <= 1) return '';
+    return `<rect x="${P}" y="${a}" width="${plotW}" height="${b - a}" fill="${color}" opacity="0.13"/>
+      <text x="${P + 8}" y="${labelTop ? a + 14 : b - 6}" font-size="10.5" font-weight="600" fill="${color}">${label}</text>`;
+  };
+  const entryZ = d > 0 ? band(q80, Infinity, 'var(--pos)', 'зона входу', true) : band(-Infinity, q20, 'var(--pos)', 'зона входу', false);
+  const exitZ = d > 0 ? band(-Infinity, q20, 'var(--warn)', 'зона виходу', false) : band(q80, Infinity, 'var(--warn)', 'зона виходу', true);
+  // grid: 5 value ticks, time ticks on round local times
+  let grid = '';
+  for (let i = 0; i <= 4; i++) {
+    const v = y1 - pad - (y1 - y0 - 2 * pad) * i / 4;
+    grid += `<line x1="${P}" x2="${P + plotW}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-opacity="0.45"/>
+      <text x="${P - 6}" y="${Y(v) + 3}" text-anchor="end" ${font}>${v.toFixed(1)}</text>`;
+  }
+  const span = view[1] - view[0], step = TICKS.find(s => span / s <= (plotW < 320 ? 4 : 7)) || 86400, tz = -new Date().getTimezoneOffset() * 60;
+  for (let t = Math.ceil((view[0] + tz) / step) * step - tz; t <= view[1]; t += step) {
+    const dd = new Date(t * 1000), x = X(t);
+    const lbl = step >= 86400 || (dd.getHours() === 0 && dd.getMinutes() === 0 && step >= 3600)
+      ? dd.toLocaleDateString('uk-UA', {day:'2-digit', month:'2-digit'})
+      : dd.toLocaleTimeString('uk-UA', step < 60 ? {hour:'2-digit', minute:'2-digit', second:'2-digit'} : {hour:'2-digit', minute:'2-digit'});
+    grid += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-opacity="0.45"/>
+      <text x="${x}" y="${H - 7}" text-anchor="middle" ${font}>${lbl}</text>`;
+  }
+  const hline = (v, color, dash, text, side) => v == null ? '' : `<line x1="${P}" x2="${P + plotW}" y1="${Y(v)}" y2="${Y(v)}" stroke="${color}" stroke-dasharray="${dash}"/>
+    <text x="${P + plotW + 6}" y="${Y(v) + (side || 3)}" font-size="10" fill="${color}" font-family="ui-monospace,monospace">${text}</text>`;
+  const zero = y0 < 0 && y1 > 0 ? hline(0, 'var(--muted)', '6 4', L.zero) : '';
+  const med = hline(o.median, 'var(--faint)', '2 3', `${L.med} ${o.median?.toFixed(1)}`, 14);
+  const be = hline(o.be, 'var(--warn)', '6 4', `${L.be} ${o.be?.toFixed(1)}`) +
+    hline(o.xp, 'var(--accent)', '6 3', `${L.xp} ${o.xp?.toFixed(1)}`, 14);
+  let series;
+  if (isC) {
+    const cw = plotW * tf / ((view[1] - view[0]) || 1), bw = Math.max(1, cw * 0.7);
+    series = cs.map(([t, op, hi, lo, cl]) => {
+      const x = X(t + tf / 2), col = cl >= op ? 'var(--pos)' : 'var(--neg)';
+      const top = Y(Math.max(op, cl)), h = Math.max(1, Y(Math.min(op, cl)) - top);
+      return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${Y(hi).toFixed(1)}" y2="${Y(lo).toFixed(1)}" stroke="${col}" stroke-width="1"/>` +
+        `<rect x="${(x - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}"/>`;
+    }).join('');
+  } else {
+    const path = vis.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');
+    series = `<path d="${path}" fill="none" stroke="var(--pos)" stroke-width="1.6" stroke-linejoin="round"/>`;
+  }
+  // markers: one vertical line per RH fill
+  let lastLbl = -1e9;
+  const valueAt = ts => { let best = pts[0]; for (const p of pts) { if (Math.abs(p[0] - ts) < Math.abs(best[0] - ts)) best = p; if (p[0] > ts) break; } return best[1]; };
+  const marks = (o.marks || []).filter(m => m.ts >= view[0] && m.ts <= view[1]).map((m, i) => {
+    const x = X(m.ts), y = Y(valueAt(m.ts)), col = m.add ? 'var(--pos)' : 'var(--accent)';
+    const show = Math.abs(x - lastLbl) > 70; if (show) lastLbl = x;
+    const up = y > T + 30, ly = up ? y - 12 - (i % 2) * 11 : y + 20 + (i % 2) * 11;
+    return `<circle cx="${x}" cy="${y}" r="6" fill="${m.add ? col : 'var(--panel)'}" stroke="${m.add ? 'var(--text)' : col}" stroke-width="2"/>
+      ${show ? `<text x="${x}" y="${ly}" text-anchor="middle" font-size="10" font-weight="600" fill="${col}"
+        paint-order="stroke" stroke="var(--panel)" stroke-width="3">${esc(m.label)}</text>` : ''}`;
+  }).join('');
+  const live = pts.at(-1)[0] <= view[1] + 1;
+  const nowY = Y(now);
+  const nowLbl = `<line x1="${Math.min(X(last), P + plotW)}" x2="${P + plotW}" y1="${nowY}" y2="${nowY}" stroke="var(--text)" stroke-opacity="0.5" stroke-dasharray="1 3"/>
+    <rect x="${P + plotW + 4}" y="${nowY - 9}" width="${R - 8}" height="18" rx="4" fill="var(--text)"/>
+    <text x="${P + plotW + 4 + (R - 8) / 2}" y="${nowY + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--bg)" font-family="ui-monospace,monospace">${L.now}${now.toFixed(1)}</text>`;
+  let hov = '';
+  if (st.hover != null) {
+    const hp = vis.reduce((a, b) => Math.abs(b[0] - st.hover) < Math.abs(a[0] - st.hover) ? b : a, vis[0]);
+    const hx = X(hp[0]), hy = Y(hp[1]), bx = Math.max(P, Math.min(P + plotW - 110, hx - 55));
+    const dd = new Date(hp[0] * 1000);
+    hov = `<line x1="${hx}" x2="${hx}" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="2 3"/>
+      <line x1="${P}" x2="${P + plotW}" y1="${hy}" y2="${hy}" stroke="var(--muted)" stroke-dasharray="2 3" stroke-opacity="0.6"/>
+      <circle cx="${hx}" cy="${hy}" r="3.5" fill="var(--accent)"/>
+      <rect x="${bx}" y="${H - B + 3}" width="110" height="17" rx="4" fill="var(--panel-2)" stroke="var(--line-2)"/>
+      <text x="${bx + 55}" y="${H - B + 15}" text-anchor="middle" font-size="10.5" fill="var(--text)" font-family="ui-monospace,monospace">${dd.toLocaleString('uk-UA', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'})}</text>
+      <rect x="2" y="${hy - 9}" width="${P - 6}" height="18" rx="4" fill="var(--panel-2)" stroke="var(--line-2)"/>
+      <text x="${(P - 4) / 2 + 1}" y="${hy + 4}" text-anchor="middle" font-size="10.5" fill="var(--text)" font-family="ui-monospace,monospace">${hp[1].toFixed(1)}</text>`;
+    const c = isC && cs.find(c => c[0] + tf / 2 === hp[0]);
+    if (c) hov += `<text x="${P + 8}" y="${T + 28}" font-size="10.5" fill="var(--text)" font-family="ui-monospace,monospace"
+      paint-order="stroke" stroke="var(--panel)" stroke-width="3">O ${c[1].toFixed(1)}  H ${c[2].toFixed(1)}  L ${c[3].toFixed(1)}  C ${c[4].toFixed(1)}</text>`;
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = `<defs><clipPath id="clip-${svg.id || svg.dataset.pos}"><rect x="${P}" y="0" width="${plotW}" height="${H - B}"/></clipPath></defs>
+    ${grid}<g clip-path="url(#clip-${svg.id || svg.dataset.pos})">${entryZ}${exitZ}${zero}${med}${be}
+    ${series}${marks}
+    ${live ? `<circle cx="${X(pts.at(-1)[0])}" cy="${nowY}" r="4" fill="var(--text)"><animate attributeName="r" values="3.5;6;3.5" dur="1s" repeatCount="indefinite"/></circle>` : ''}</g>
+    ${zero.replace(/<line[^>]*>/, '')}${med.replace(/<line[^>]*>/, '')}${be.replace(/<line[^>]*>/, '')}${live ? nowLbl : ''}
+    <line x1="${P}" x2="${P + plotW}" y1="${H - B}" y2="${H - B}" stroke="var(--line-2)"/>${hov}
+    <rect class="hit" x="${P}" y="0" width="${plotW}" height="${H}" fill="transparent" style="cursor:${st.drag ? 'grabbing' : 'crosshair'}"/>
+    <rect class="yaxis" x="${P + plotW}" y="0" width="${R}" height="${H - B}" fill="transparent" style="cursor:ns-resize"><title>Тягни вгору/вниз — розтягнути шкалу · подвійний клік — авто</title></rect>`;
+  const zl = document.querySelector(`[data-zoomlbl="${CSS.escape(svg.dataset.key)}"]`);
+  if (zl) zl.textContent = (st.view ? `на екрані ${fmtSpan(view[1] - view[0])}` : 'увесь період') +
+    (isC ? ` · свічки ${tfLabel(tf)}${tf !== S.tf ? ' (віддалено — наблизьте для ' + tfLabel(S.tf) + ')' : ''}` : '');
+}
+
+// the chart may show (and be panned into) empty future: a quarter of the history, at least 30 min
+function futureRange(pts){
+  const a = pts[0][0], b = pts.at(-1)[0];
+  return [a, b + Math.max(1800, (b - a) * 0.25)];
+}
+
+const fmtWin = h => h >= 24 && h % 24 === 0 ? (h / 24) + ' д' : h + ' год';
+const heldFor = ms => { const m = Math.max(0, Math.floor((Date.now() - ms) / 60000)), h = Math.floor(m / 60);
+  return h >= 24 ? `${Math.floor(h / 24)}д ${h % 24}г` : `${h}г ${String(m % 60).padStart(2, '0')}хв`; };
+const fmtSpan = s => s >= 5400 ? (s / 3600).toFixed(1).replace('.0', '') + ' год' : Math.round(s / 60) + ' хв';
+
+function zoomTo(st, factor, atT){
+  const g = st._g; if (!g) return;
+  const [a, b] = g.view, [fa, fb] = g.full, t = atT ?? (a + b) / 2;
+  const span = Math.max(60, Math.min(fb - fa, (b - a) * factor));
+  let na = t - (t - a) * span / (b - a), nb = na + span;
+  if (na < fa) { na = fa; nb = fa + span; } if (nb > fb) { nb = fb; na = fb - span; }
+  st.view = span >= fb - fa ? null : [na, nb];
+}
+
+const FUTURE = () => window.innerWidth < 600 ? 0.05 : 0.15;   // empty space right of "now": small on a phone
+function lastMinutes(st, sec){   // live view: the last `sec` seconds plus ~15% empty future on the right
+  const pts = st.data?.points; if (!pts || !pts.length) return;
+  const end = pts.at(-1)[0]; st.view = [Math.max(pts[0][0], end - sec), end + sec * FUTURE()];
+}
+
+// wire wheel / drag / hover / buttons for one chart; repaint() redraws it
+function bindZoom(svg, st, repaint){
+  const tAt = e => { const r = svg.getBoundingClientRect(), g = st._g; if (!g) return null;
+    const x = (e.clientX - r.left) * (svg.viewBox.baseVal.width / r.width); return g.view[0] + (x - g.P) / g.plotW * (g.view[1] - g.view[0]); };
+  const onAxis = e => e.target && e.target.classList && e.target.classList.contains('yaxis');
+  const clampYs = v => Math.max(0.2, Math.min(40, v));
+  svg.onwheel = e => {
+    e.preventDefault();
+    if (onAxis(e)) st.ys = clampYs((st.ys || 1) * (e.deltaY > 0 ? 0.85 : 1.18));
+    else zoomTo(st, e.deltaY > 0 ? 1.25 : 0.8, tAt(e));
+    repaint();
+  };
+  svg.onmousedown = e => {
+    S.chartBusy = true;
+    if (onAxis(e)) { st.ydrag = {y: e.clientY, ys: st.ys || 1}; return; }
+    const g = st._g || {};
+    st.drag = {x: e.clientX, y: e.clientY, view: g.view, yc: st.ys && st.ys !== 1 || st.yc != null ? (g.y0 + g.y1) / 2 : null};
+  };
+  svg.onmousemove = e => {
+    S.chartBusy = true;
+    if (st.ydrag) {   // up = stretch, down = squeeze
+      st.ys = clampYs(st.ydrag.ys * Math.exp(-(e.clientY - st.ydrag.y) / 120));
+      repaint(); return;
+    }
+    if (st.drag && st.drag.yc != null && st._g) {   // with a manual scale the plot also pans up/down
+      const r = svg.getBoundingClientRect(), g = st._g;
+      const dv = (e.clientY - st.drag.y) / r.height * (svg.viewBox.baseVal.height / g.plotH) * (g.y1 - g.y0);
+      st.yc = st.drag.yc + dv;
+    }
+    if (st.drag && st.drag.view && st._g) {
+      const r = svg.getBoundingClientRect(), g = st._g, [a, b] = st.drag.view, [fa, fb] = g.full;
+      const dt = -(e.clientX - st.drag.x) / r.width * (svg.viewBox.baseVal.width / g.plotW) * (b - a);
+      let na = a + dt, nb = b + dt; if (na < fa) { nb += fa - na; na = fa; } if (nb > fb) { na -= nb - fb; nb = fb; }
+      st.view = [na, nb];
+    }
+    st.hover = tAt(e); repaint();
+  };
+  svg.onmouseup = () => { st.drag = null; st.ydrag = null; };
+  svg.onmouseleave = () => { st.drag = null; st.ydrag = null; st.hover = null; S.chartBusy = false; repaint(); };
+  svg.ondblclick = e => { if (onAxis(e)) { st.ys = 1; st.yc = null; } else { st.view = null; st.ys = 1; st.yc = null; } repaint(); };
+  // touch: one finger pans (or stretches the price axis on the right), two fingers pinch, double tap resets
+  let pinch = null, lastTap = 0, endTimer = null;
+  const startPinch = e => {
+    const [p, q] = e.touches, g = st._g; if (!g) return;
+    pinch = {dx: Math.max(20, Math.abs(p.clientX - q.clientX)), dy: Math.max(20, Math.abs(p.clientY - q.clientY)),
+             view: g.view.slice(), ys: st.ys || 1, t: tAt({clientX: (p.clientX + q.clientX) / 2})};
+    st.drag = null; st.ydrag = null; st.hover = null;
+  };
+  svg.ontouchstart = e => {
+    e.preventDefault(); clearTimeout(endTimer); S.chartBusy = true;
+    if (e.touches.length >= 2) { startPinch(e); return; }
+    const t = e.touches[0], now = Date.now();
+    if (now - lastTap < 300) { svg.ondblclick(t); lastTap = 0; return; }
+    lastTap = now;
+    svg.onmousedown(t); st.hover = tAt(t); repaint();
+  };
+  svg.ontouchmove = e => {
+    e.preventDefault();
+    if (e.touches.length >= 2) {
+      if (!pinch) startPinch(e);
+      const [p, q] = e.touches, g = st._g; if (!g || !pinch) return;
+      const dx = Math.max(20, Math.abs(p.clientX - q.clientX)), dy = Math.max(20, Math.abs(p.clientY - q.clientY));
+      const [a, b] = pinch.view, [fa, fb] = g.full, t = pinch.t ?? (a + b) / 2;
+      const span = Math.max(60, Math.min(fb - fa, (b - a) * pinch.dx / dx));
+      let na = t - (t - a) * span / (b - a), nb = na + span;
+      if (na < fa) { na = fa; nb = fa + span; } if (nb > fb) { nb = fb; na = fb - span; }
+      st.view = span >= fb - fa ? null : [na, nb];
+      if (pinch.dy > 40 || dy > 40) st.ys = clampYs(pinch.ys * dy / pinch.dy);   // fingers apart vertically = taller prices
+      repaint(); return;
+    }
+    svg.onmousemove(e.touches[0]);
+  };
+  svg.ontouchend = e => {
+    if (e.touches.length === 1 && pinch) { pinch = null; svg.onmousedown(e.touches[0]); return; }   // keep panning with the finger left
+    if (e.touches.length) return;
+    pinch = null; st.drag = null; st.ydrag = null;
+    endTimer = setTimeout(() => { st.hover = null; S.chartBusy = false; repaint(); }, 1500);
+  };
+  document.querySelectorAll(`[data-chart="${CSS.escape(svg.dataset.key)}"]`).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const z = b.dataset.zoom;
+    if (z === 'full') { S.fullChart = S.fullChart === svg.dataset.key ? null : svg.dataset.key; render(); return; }
+    if (z === 'line' || z === 'tf') {   // one format for every chart on the site
+      S.ctype = z === 'line' ? 'line' : 'candle'; if (z === 'tf') S.tf = +b.dataset.tf;
+      store.set('ctype', S.ctype); store.set('tf', S.tf); render(); return;
+    }
+    if (z === 'reset') st.view = null; else if (z === '15m') lastMinutes(st, 900); else if (z === '1h') lastMinutes(st, 3600);
+    else zoomTo(st, z === 'in' ? 0.6 : 1.6);
+    repaint();
+  });
+}
+
+async function loadSeries(st, sym, hours, zoneHours){
+  const [h, tk, z] = await Promise.all([getJSON(`/api/history?sym=${encodeURIComponent(sym)}&hours=${hours}&res=10`),
+                                        getJSON(`/api/ticks?sym=${encodeURIComponent(sym)}`),
+                                        getJSON(`/api/zones?sym=${encodeURIComponent(sym)}${zoneHours ? '&hours=' + zoneHours.toFixed(2) : ''}`).catch(() => null)]);
+  st.data = {points: mergeTicks(h.points, tk.points)}; st.at = Date.now(); st.hours = hours;
+  st.zones = z && z.q20 != null ? z : null; st.zwin = S.win;   // zones over the period chosen in the toolbar
+}
+
+// scanner detail chart
+function optsFor(sym){
+  const r = (S.scan?.rows || []).find(x => x.sym === sym);
+  const p = (S.pos?.pairs || []).find(x => x.sym === sym);
+  const o = p ? posOpts(p) : r ? scanOpts(r) : {dir: 1};
+  if (r) o.median = r.median_bps;
+  return o;
+}
+
+function scanOpts(r){
+  const dir = r.direction === 'short_rh' ? 1 : -1;
+  const cost = r.now_rt_bps != null ? -r.now_rt_bps : null;
+  return {dir, median: r.median_bps, be: cost != null ? r.spread_bps - dir * cost : null};
+}
+function openRow(sym, on){
+  if (on) S.opens.add(sym); else { S.opens.delete(sym); delete CHS[sym]; }
+  store.set('opens', [...S.opens]);
+}
+async function drawChart(){
+  for (const svg of document.querySelectorAll('svg[data-scan]')) {
+    const sym = svg.dataset.scan, r = (S.scan?.rows || []).find(x => x.sym === sym); if (!r) continue;
+    let st = CHS[sym];
+    if (!st || st.win !== S.win) st = CHS[sym] = {sym, win: S.win, data: null, view: null, hover: null, fresh: true};
+    if (!st.data || Date.now() - st.at > 60000) { try { await loadSeries(st, sym, S.win); } catch { continue; } }
+    if (st.fresh) { lastMinutes(st, 1800); st.fresh = false; }   // open live: the last 30 minutes
+    if (!document.body.contains(svg)) continue;
+    const repaint = () => renderSpread(svg, st, optsFor(sym));
+    repaint(); bindZoom(svg, st, repaint);
+  }
+}
+
+// position charts
+function posOpts(p){
+  const d = p.direction === 'short_rh' ? 1 : -1;
+  const notional = (p.core && p.core.value) || (p.rh && p.rh.value) || 0;
+  let be = null;
+  if (notional && p.locked_usd != null && p.exit_now_usd != null && p.spread_bps != null) {
+    const locked = p.locked_usd / notional * 1e4, exitNow = p.exit_now_usd / notional * 1e4;
+    be = d * (locked - (-d * p.spread_bps - exitNow));   // spread at which "if closed now" is zero
+  }
+  // spread at which closing now is ≥ 0 (the strategy's exit): exit_now moves 1:1 with the spread
+  // spread at which closing now makes the whole cycle (entry + exit + funding) zero: it moves 1:1 with the spread
+  const xp = notional && p.if_closed_usd != null && p.spread_bps != null ? p.spread_bps + d * (p.if_closed_usd / notional * 1e4) : null;
+  const opening = d > 0 ? 'sell' : 'buy';
+  // one order often fills in several pieces at the same moment: show it as one circle with the total
+  const groups = [];
+  for (const m of [...(p.marks || [])].sort((a, b) => a.ts - b.ts)) {
+    const g = groups.at(-1);
+    if (g && g.side === m.side && m.ts - g.last <= 60000) { g.usd += m.usd; g.last = m.ts; }
+    else groups.push({ts: m.ts, last: m.ts, side: m.side, usd: m.usd});
+  }
+  const marks = groups.map(g => ({ts: g.ts / 1000, add: g.side === opening,
+    label: `${g.side === opening ? '+' : '−'}${money(g.usd)}`}));
+  return {dir: d, be: null, xp, marks};
+}
+async function drawPosCharts(){
+  for (const p of S.pos?.pairs || []) {
+    const svg = document.querySelector(`svg[data-pos="${CSS.escape(p.sym)}"]`); if (!svg) continue;
+    const st = PC[p.sym] || (PC[p.sym] = {fresh: true});
+    const hours = p.opened ? Math.max(3, Math.ceil((Date.now() - p.opened) / 3.6e6) + 1) : 12;
+    if (!st.data || Date.now() - st.at > 60000 || st.hours !== hours) { try { await loadSeries(st, p.sym, hours, p.opened ? Math.min(24, Math.max(1, (Date.now() - p.opened) / 3.6e6)) : 0); } catch { continue; } }
+    if (st.fresh && st.data.points.length) {   // open just before the first entry
+      const first = Math.min(...(p.marks || []).map(m => m.ts / 1000), p.opened ? p.opened / 1000 : Infinity);
+      const end = st.data.points.at(-1)[0];
+      const from = isFinite(first) ? Math.max(st.data.points[0][0], Math.min(first - 900, end - 1200)) : null;
+      st.view = from != null ? [from, end + (end - from) * FUTURE()] : null;   // a bit of empty future on the right
+      st.fresh = false;
+    }
+    if (!document.body.contains(svg)) continue;
+    const repaint = () => renderSpread(svg, st, optsFor(p.sym));
+    repaint(); bindZoom(svg, st, repaint);
+  }
+}
+
+// live: append 1-second ticks once a second; a view parked at the right edge slides along
+async function liveTick(){
+  if (document.hidden) return;
+  livePositions();
+  if (S.page === 'auto' && !S.dragging) getJSON('/api/auto').then(a => { S.auto = a; if (S.page === 'auto') render(); }).catch(() => {});
+  const jobs = [];
+  for (const svg of document.querySelectorAll('svg[data-scan]')) {
+    const st = CHS[svg.dataset.scan];
+    if (st && st.data) jobs.push([st, st.sym, () => { if (!st.drag) renderSpread(svg, st, optsFor(st.sym)); }]);
+  }
+  for (const p of S.pos?.pairs || []) {
+    const ps = document.querySelector(`svg[data-pos="${CSS.escape(p.sym)}"]`), st = PC[p.sym];
+    if (ps && st && st.data) jobs.push([st, p.sym, () => { if (!st.drag) renderSpread(ps, st, optsFor(p.sym)); }]);
+  }
+  await Promise.all(jobs.map(async ([st, sym, paint]) => {
+    const last = st.data.points.at(-1)?.[0] || 0;
+    try {
+      const tk = (await getJSON(`/api/ticks?sym=${encodeURIComponent(sym)}&since=${last}`)).points;
+      if (!tk.length) return;
+      st.data.points.push(...tk);
+      if (st.view && st.view[0] <= last && st.view[1] >= last - 2) { const dt = tk.at(-1)[0] - last; st.view = [st.view[0] + dt, st.view[1] + dt]; }
+      paint();
+    } catch {}
+  }));
+}
+// money on the position cards: refresh once a second in place (no full re-render, charts stay untouched)
+let posBusy = false;
+async function livePositions(){
+  if (posBusy || S.dragging || !document.querySelector('[data-pl]')) return;
+  posBusy = true;
+  try {
+    const pos = await getJSON('/api/positions');
+    S.pos = pos;
+    const by = Object.fromEntries((pos.pairs || []).map(p => [p.sym, p]));
+    document.querySelectorAll('[data-pl]').forEach(el => {
+      const [sym, k] = el.dataset.pl.split(':'), p = by[sym]; if (!p) return;
+      const v = p[k], txt = usd(v);
+      if (el.textContent !== txt) el.textContent = txt;
+      el.className = 'num ' + tone(v);
+    });
+  } catch {} finally { posBusy = false; }
+}
+setInterval(liveTick, 1000);
+window.addEventListener('resize', () => { if (S.fullChart) render(); });
+
+
+// --- pages ---
+function pageOverview(){
+  const pos = S.pos, scan = S.scan;
+  if (!pos || !scan) return '<div class="muted">Завантаження…</div>';
+  const [rh, core] = pos.accounts, h = pos.hedge || {mode:'off', managed:[], paused:[], log:[]};
+  const [mLabel, mCls, mIcon] = MODE[h.mode] || [h.mode, '', ''];
+  const closeSum = pos.pairs.reduce((a, p) => a + (p.if_closed_usd || 0), 0);
+  const bad = pos.pairs.filter(p => p.status !== 'хедж').length;
+  const acc = a => !a ? kpi('Акаунт', '—', 'не знайдено') :
+    kpi(`${esc(a.label)} · #${a.index}`, money(a.total), `маржа ${a.margin_used_pct.toFixed(0)}% · вільно ${money(a.available)}${a.capacity_usd != null ? ` · ще ≈ ${money(a.capacity_usd)} позиції` : ''}`, '', marginBar(a.margin_used_pct));
+  const rows = scan.rows;
+  const watched = rows.filter(r => S.watch.includes(r.sym));
+  const best = rows.filter(r => r.expected_bps != null && !S.watch.includes(r.sym)).slice(0, 5);
+  const log = (h.log || []).slice(0, 8).map(e => `<div><time>${new Date(e.ts*1000).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</time><span>${esc(e.text)}</span></div>`).join('');
+  const table = (list, emptyText) => list.length ? `<table class="tbl"><thead><tr><th></th><th>Ринок</th><th>Сигнал</th><th class="r">Очікувано за коло</th><th class="r hide-m">Краще за вікно</th><th class="r hide-m">Фандинг / добу</th></tr></thead>
+      <tbody>${list.map(r => marketRow(r, 5)).join('')}</tbody></table>` : `<div class="empty">${emptyText}</div>`;
+  return `
+    <div class="page-head"><h1>Огляд</h1><div class="actions">${sizeField()}${winSeg()}</div></div>
+    <div class="kpis">
+      ${acc(rh)}${acc(core)}
+      ${kpi('Авто-хедж RH → Core', `${mIcon} ${mLabel}`, h.managed.length ? 'під хеджем: ' + esc(h.managed.join(', ')) : (h.live_blocker ? esc(h.live_blocker) : 'керування в Telegram'), mCls)}
+      ${kpi('Відкриті зв\'язки', `${pos.pairs.length}${bad ? ` <span class="badge err">${bad} без хеджу</span>` : ''}`, pos.pairs.length ? `якщо закрити зараз: <span class="${tone(closeSum)}">${usd(closeSum)}</span>` : 'немає', '')}
+    </div>
+    ${bestCard()}
+    <div class="card flush drop" id="drop">
+      <div class="card-head"><h2>★ Вибране для Telegram</h2><span class="sub">сповіщення про вхід — лише по цих тікерах · перетягніть рядок сюди або натисніть ☆</span></div>
+      ${S.watch.length ? `<div class="wchips" style="padding:8px 16px 4px">${S.watch.map(s => `<span class="wchip" draggable="true" data-w="${esc(s)}">${esc(s)}<button data-del="${esc(s)}" aria-label="Прибрати">×</button></span>`).join('')}</div>` : ''}
+      ${table(watched, 'Порожньо — сповіщень про вхід не буде. Додайте тікери зірочкою нижче або в «Сканері».')}
+    </div>
+    <div class="grid2">
+      <div class="card flush"><div class="card-head"><h2>Найкращі зараз</h2><button class="btn" data-go="scan" style="padding:4px 10px;font-size:12px">Усі ринки →</button></div>${table(best, 'Немає даних')}</div>
+      <div class="card"><div class="card-head"><h2>Журнал авто-хеджу</h2><span class="badge ${h.mode==='live'?'ok':h.mode==='dry'?'warn':''}">${mLabel}</span></div>
+        ${log ? `<div class="log">${log}</div>` : '<div class="empty">Ще немає дій</div>'}
+        <div class="sub" style="margin-top:10px">Telegram: /live · /dry · /stop · /status</div></div>
+    </div>`;
+}
+
+const sizeField = () => `<label class="field">$ на ногу <input class="input num" id="size" type="number" min="10" step="100" style="width:90px" value="${S.size || S.scan?.size || ''}"></label>`;
+const winSeg = () => `<div class="seg" id="win">${[[1,'1г'],[3,'3г'],[12,'12г'],[24,'24г'],[168,'7д']].map(([w,l]) => `<button data-w="${w}" class="${w===S.win?'on':''}">${l}</button>`).join('')}</div>`;
+
+function pageScan(){
+  const scan = S.scan; if (!scan) return '<div class="muted">Завантаження…</div>';
+  let rows = scan.rows;
+  if (S.cls !== 'all') rows = rows.filter(r => S.cls === 'etf' ? (r.cls_label === 'ETF' || r.cls_label === 'сировина') : r.cls_label === S.cls);
+  if (S.view === 'watch') rows = rows.filter(r => S.watch.includes(r.sym));
+  if (S.view === 'sig') rows = rows.filter(r => r.signal === 'входити' || r.signal === 'дорого');
+  const q = S.q.trim().toUpperCase();
+  if (q) rows = rows.filter(r => r.sym.includes(q));
+  return `
+    <div class="page-head"><h1>Сканер</h1><div class="actions">${sizeField()}${winSeg()}</div></div>
+    <div class="actions">
+      <div class="search"><input class="input" id="q" type="search" placeholder="Пошук тікера…  /" value="${esc(S.q)}" autocomplete="off" spellcheck="false">${S.q ? '<button id="qclear" aria-label="Очистити">×</button>' : ''}</div>
+      <select class="input" id="cls">${Object.entries(CLS).map(([k,l]) => `<option value="${k}" ${k===S.cls?'selected':''}>${l}</option>`).join('')}</select>
+      <div class="seg" id="view">${[['all','Усі'],['watch','★ Вибране'],['sig','Сигнали']].map(([k,l]) => `<button data-v="${k}" class="${k===S.view?'on':''}">${l}</button>`).join('')}</div>
+      <span class="sub">${rows.length} ринків · буст: ${esc(Object.entries(scan.boost).map(([k,v]) => k + ' ' + dirShort(v)).join(' · '))}</span>
+    </div>
+    <div class="card flush">${rows.length ? `<table class="tbl"><thead><tr><th></th><th>Ринок · напрямок</th><th>Сигнал</th><th class="r">Очікувано за коло</th><th class="r hide-m">Краще за вікно</th><th class="r hide-m">Фандинг / добу</th></tr></thead>
+      <tbody>${rows.map(r => marketRow(r, 5)).join('')}</tbody></table>` : `<div class="empty">${q ? `Немає «${esc(q)}» серед ${scan.rows.length} спільних ринків RH і Core` : 'Немає ринків під фільтр'}</div>`}</div>
+    <details class="help card"><summary>Як читати</summary>
+      <p><b>Очікувано за коло</b> — вхід обома ногами зараз по реальному стакану на вашу суму (з комісіями) плюс вихід, коли спред повернеться до медіани вікна. Плюс — коло окупається на спреді, мінус — стільки коштує обсяг.</p>
+      <p><b>Краще за вікно</b> — яка частка останньої години була гіршою для входу, ніж зараз. <b>Сигнали</b> — ті самі зони, що на графіку і в Telegram: «входити» — спред у зоні входу (краща третина години) і коло не дорожче за поріг; «дорого» — у зоні входу, але коло зараз надто дороге; «виходити» — спред у зоні виходу; «чекати» — між зонами.</p>
+      <p>Напрямок для кожного ринку — бустований (2.5x). Клік по рядку — деталі й графік. ☆ — у вибране для Telegram. Це статистика, не торгова порада.</p>
+    </details>`;
+}
+
+// "Закрити зараз" on the Positions page: a bot pair closes the same way as on the auto-trader cards;
+// a manual pair closes its RH leg through the API (/api/manual/close), Core follows via the auto-hedge
+const MANUAL_CLOSING = {};   // sym → when its manual close was sent (the RH leg takes a moment to show as gone)
+function posClose(p){
+  const o = (S.auto?.open || []).find(x => x.sym === p.sym);
+  if (!o) {
+    if (!p.rh?.qty) return `<div class="sub" style="margin-top:12px">Ручна позиція: на RH ноги немає, Core докриє авто-хедж.</div>`;
+    if (Date.now() - (MANUAL_CLOSING[p.sym] || 0) < 30000) return `<button class="auto-close" disabled>Закриваю…</button>`;
+    return `<button class="auto-close" data-close-manual="${esc(p.sym)}" data-v="${esc(usd(p.if_closed_usd))}">Закрити зараз</button>
+      <div class="sub" style="margin-top:6px">Ручна позиція: RH закриється через API (піде в API-обсяг), Core докриє авто-хедж.</div>`;
+  }
+  if (o.closing) return `<button class="auto-close" disabled>Закриваю…</button>`;
+  return `<button class="auto-close" data-close="${esc(p.sym)}" data-v="${esc(usd(p.if_closed_usd))}">Закрити зараз</button>`;
+}
+
+function pagePos(){
+  const pos = S.pos; if (!pos) return '<div class="muted">Завантаження…</div>';
+  const h = pos.hedge || {mode:'off', managed:[], paused:[], log:[]};
+  const [mLabel, mCls, mIcon] = MODE[h.mode] || [h.mode, '', ''];
+  const acc = a => !a ? kpi('Акаунт', '—', 'не знайдено') :
+    kpi(`${esc(a.label)} · #${a.index}`, money(a.total), `маржа ${a.margin_used_pct.toFixed(1)}% · вільно ${money(a.available)}${a.capacity_usd != null ? ` · ще ≈ ${money(a.capacity_usd)} позиції` : ''}`, '', marginBar(a.margin_used_pct));
+  const ST = {'хедж':'ok','перекос':'warn'};
+  const leg = (p, liq) => !p ? '<b class="neg">немає</b>' :
+    `<b class="num" title="${p.qty>0?'лонг':'шорт'} ${Math.abs(p.qty)} @ ${p.entry}">$${Math.round(Math.abs(p.qty * p.entry)).toLocaleString('en-US')}</b>${liq!=null?` <span class="sub">· до ліквідації ${liq.toFixed(1)}%</span>`:''}`;
+  const cards = pos.pairs.map(p => `<div class="grid2">
+    <div class="card"><div class="card-head"><h2>${esc(p.sym)} <span class="sub">${esc(p.cls_label)}</span>
+      ${p.opened ? `<span class="badge" title="з першого входу">⏱ ${heldFor(p.opened)} у позиції</span>` : ''}</h2>
+      <div><span class="badge ${ST[p.status]||'err'}">${esc(p.status)}</span> ${p.boost_ok?'<span class="badge acc">2.5x</span>':'<span class="badge err">без бусту</span>'}</div></div>
+      <div class="kv">
+        <div><span>Напрямок</span><b>${esc(dirShort(p.dir_label))}</b></div>
+        <div><span>RH</span>${leg(p.rh, p.liq_dist_rh_pct)}</div>
+        <div><span>Core</span>${leg(p.core, p.liq_dist_core_pct)}</div>
+        <div><span>Перекос</span><b class="num ${p.skew_pct>2?'neg':''}">${p.skew_pct.toFixed(1)}% · ${money(p.skew_usd)}</b></div>
+        <div><span>Закладено на вході</span><b data-pl="${esc(p.sym)}:locked_usd" class="num ${tone(p.locked_usd)}">${usd(p.locked_usd)}</b></div>
+        <div><span>Вихід зараз</span><b data-pl="${esc(p.sym)}:exit_now_usd" class="num ${tone(p.exit_now_usd)}">${usd(p.exit_now_usd)}</b></div>
+        <div><span>Фандинг з відкриття</span><b data-pl="${esc(p.sym)}:funding_usd" class="num ${tone(p.funding_usd)}" title="RH ${usd(p.funding_rh_usd)} · Core ${usd(p.funding_core_usd)}">${usd(p.funding_usd)}</b></div>
+        <div><span>Якщо закрити зараз</span><b data-pl="${esc(p.sym)}:if_closed_usd" class="num ${tone(p.if_closed_usd)}" title="з урахуванням фандингу">${usd(p.if_closed_usd)}</b></div>
+        <div><span>PnL за Lighter</span><b data-pl="${esc(p.sym)}:upnl_usd" class="num ${tone(p.upnl_usd)}">${usd(p.upnl_usd)}</b></div>
+      </div>${posClose(p)}</div>
+    <div style="margin-top:-12px">${chartCard(p.sym, p.sym, `class="poschart" data-pos="${esc(p.sym)}"`)}</div></div>`).join('');
+  return `
+    <div class="page-head"><h1>Позиції</h1><div><span class="badge ${h.mode==='live'?'ok':h.mode==='dry'?'warn':''}">авто-хедж: ${mIcon} ${mLabel}</span>
+      ${S.guard ? `<span class="badge ${S.guard.on && !S.guard.blocker ? 'ok' : 'err'}" title="${esc(S.guard.blocker || 'Закриває ваші позиції за ' + S.guard.close_pct + '% до ліквідації · /guard on|off')}">🛡 захист від ліквідації: ${S.guard.on ? (S.guard.blocker ? 'не може закрити' : S.guard.close_pct + '%') : 'вимкнено'}</span>` : ''}</div></div>
+    <div class="kpis">${acc(pos.accounts[0])}${acc(pos.accounts[1])}</div>
+    ${h.paused.length ? `<div class="card" style="border-color:color-mix(in srgb,var(--neg) 50%,transparent)"><b class="neg">На паузі:</b> ${esc(h.paused.join(', '))} — перевірте вручну, потім /adopt SYM</div>` : ''}
+    ${cards ? `<div style="display:flex;flex-direction:column;gap:16px">${cards}</div>` : '<div class="card empty">Відкритих позицій немає</div>'}`;
+}
+
+function pageAuto(){
+  const a = S.auto;
+  if (!a) return '<div class="muted">Завантаження…</div>';
+  const c = a.cfg || {}, m = a.mode;
+  const hm = s => { const t = Math.max(0, Math.floor(s / 60)); return t >= 60 ? `${Math.floor(t / 60)}г ${String(t % 60).padStart(2, '0')}хв` : `${t} хв`; };
+  const leg = v => '$' + Math.round(v || 0).toLocaleString('en-US');
+  const sb = v => v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(1);
+  const sb2 = v => v == null ? '—' : (v >= 0 ? '+' : '') + (+v).toFixed(2);
+  // per-market entry thresholds, grouped: "QQQ, NVDA — ≥ −0.50; MU, COIN — ≥ +0.00"
+  const byMk = m => { const g = {}; for (const [s, v] of Object.entries(m || {})) (g[v] = g[v] || []).push(s);
+    return Object.entries(g).sort((x, y) => x[0] - y[0]).map(([v, ss]) => `${esc(ss.join(', '))} — ≥ ${sb2(+v)}`).join('; '); };
+  const ownMin = Object.keys(c.min_expected_bps_by_symbol || {}).length > 0;
+
+  // 1. what the bot is doing right now — one line
+  const modeBadge = m === 'live' ? '<span class="badge ok">⚡ живий</span>' : m === 'dry' ? '<span class="badge warn">🧪 сухий</span>' : '<span class="badge">⏸ вимкнено</span>';
+  const doing = m === 'off' ? ['', '⏸ Вимкнено — нових угод немає.', 'Увімкнути: /auto live або /auto dry']
+    : a.blocked ? ['warn', `⏸ Нові входи на паузі: ${esc(a.blocked)}`, 'Відкриті позиції бот веде далі.']
+    : m === 'live' ? ['ok', `⚡ Торгує живими ордерами на RH, Core докриває авто-хедж`, `Шматок ${a.normal_chunk_usd != null && a.normal_chunk_usd !== a.chunk_usd ? `${leg(a.normal_chunk_usd)} / ${leg(a.chunk_usd)} глибокі` : leg(a.chunk_usd)} на ногу · до ${c.max_positions} позицій · не більше, ніж тримає стакан`]
+    : ['warn', '🧪 Сухий режим — нічого не торгує, рахує на папері з реальною затримкою', `RH через ${c.dry_rh_latency_sec} с, Core через ${c.dry_core_latency_sec} с після сигналу`];
+  const risk = (a.acct_risk || []).map(x => {
+    const t = x.pct < c.acct_close_pct ? 'neg' : x.pct < c.acct_block_pct ? 'warn-t' : 'pos';
+    return `${esc(x.label)} <b class="num ${t}">${x.pct.toFixed(0)}%</b>`; }).join(' · ');
+  const riskLine = risk ? `<div class="sub">🛡 Запас рахунків (усі позиції разом проти рахунку): ${risk}${a.acct_cut ? ' · <b class="neg">закриваю позиції бота</b>' : ''}
+    <span class="faint-t">· &lt; ${c.acct_block_pct}% пауза входів · &lt; ${c.acct_close_pct}% бот закриває свої</span></div>` : '';
+  const status = `<div class="card auto-status ${doing[0]}"><div><b>${doing[1]}</b><div class="sub">${doing[2]}</div>${riskLine}</div>
+    <div class="sub auto-cmds">Telegram: <code>/auto off</code> стоп входів · <code>/auto close</code> закрити все · <code>/auto ${m === 'live' ? 'dry' : 'live'}</code></div></div>`;
+
+  // 2. results of the current mode (the other mode as a footnote)
+  const st = (m === 'dry' ? a.stats_dry : a.stats_live) || {}, other = (m === 'dry' ? a.stats_live : a.stats_dry) || {};
+  const winPct = st.cycles ? Math.round(st.wins / st.cycles * 100) : null;
+  const openVol = (a.open || []).filter(o => m === 'dry' ? !o.live : o.live).reduce((s, o) => s + (o.usd || 0) * 2, 0);
+  const kpis = `<div class="kpis k5">
+    ${kpi(m === 'dry' ? 'Результат (папір)' : 'Результат (живі)', usd(st.pnl_usd || 0), `${st.cycles || 0} кіл`, tone(st.pnl_usd))}
+    ${kpi('Обсяг', leg(st.volume_usd || 0), openVol ? `закриті кола · ще ${leg(openVol)} входу у відкритих` : 'закриті кола, обидві біржі')}
+    ${kpi('У плюс', winPct == null ? '—' : winPct + '%', st.cycles ? `${st.wins} з ${st.cycles}` : 'ще немає кіл', winPct == null ? '' : winPct >= 60 ? 'pos' : 'neg')}
+    ${kpi('На $10k обсягу', usd(st.per10k_usd), 'обсяг = 4 × нога', tone(st.per10k_usd))}
+    ${kpi('Забрала затримка', usd(st.delay_usd), 'коло на сигналі → реально', st.delay_usd == null ? '' : tone(st.delay_usd))}
+  </div>${other.cycles ? `<div class="sub" style="margin:-6px 0 0">${m === 'dry' ? 'Живі' : 'Папір'}: ${other.cycles} кіл · ${usd(other.pnl_usd)}</div>` : ''}`;
+
+  // 3. open positions — one card each
+  const pos = (a.open || []).map(o => {
+    const lo = o.stop_usd, hi = o.target_usd, v = o.if_closed_usd;
+    const toGo = v == null ? 'немає ціни' : v >= hi ? '✓ ціль досягнута — виходить, щойно протримається ' + c.exit_hold_sec + ' с'
+      : `до виходу ${hi < 0 ? '(вже ' + c.stale_hours + ' г+, можна в невеликий мінус)' : 'в плюс'} ще <b class="num">${usd(hi - v).replace('+', '')}</b> (ціль ${usd(hi)})`;
+    const liqWarn = o.liq_pct != null && o.liq_pct <= (c.liq_close_pct ?? 10) * 1.5;
+    return `<div class="card auto-pos">
+      <div class="card-head"><div><span class="sym">${o.live ? '⚡' : '🧪'} ${esc(o.sym)}</span> <span class="sub">${esc(dirShort(o.dir_label))}</span></div>
+        <div>${o.closing ? '<span class="badge warn">закриваю…</span> ' : ''}<span class="badge">${leg(o.usd)} на ногу${o.chunks > 1 ? ' · ' + o.chunks + ' шм.' : ''}</span></div></div>
+      <div class="auto-big"><span class="sub">Якщо закрити зараз</span><b class="num ${tone(v)}">${usd(v)}</b></div>
+      <div class="sub ${v != null && v >= hi ? 'pos' : ''}">${toGo}</div>
+      <div class="kv">
+        <div><span>Тримає</span><b>${hm(Date.now() / 1000 - o.opened)}</b></div>
+        <div><span>Спред вхід → зараз</span><b class="num">${sb(o.entry_spread_bps)} → ${sb(o.spread_bps)} bps</b></div>
+        <div><span>Вхід · вихід зараз</span><b class="num"><span class="${tone(o.entry_usd)}">${usd(o.entry_usd)}</span> · <span class="${tone(o.exit_now_usd)}">${usd(o.exit_now_usd)}</span></b></div>
+        <div><span>Фандинг</span><b class="num ${tone(o.funding_usd)}">${usd(o.funding_usd)}</b></div>
+        <div><span>Стоп</span><b class="num">${usd(lo)}</b></div>
+        <div><span>До ліквідації</span><b class="num ${liqWarn ? 'neg' : ''}">${o.liq_pct == null ? '—' : o.liq_pct.toFixed(1) + '%'}</b></div>
+      </div>
+      ${o.closing ? '' : `<button class="auto-close" data-close="${esc(o.sym)}" data-v="${esc(usd(v))}">Закрити зараз</button>`}</div>`;
+  }).join('');
+  const posBlock = `<h2 class="auto-h">Відкриті позиції${(a.open || []).length ? ` · ${(a.open || []).length} · ${leg(a.bot_notional)} на ногу` : ''}</h2>
+    ${pos ? `<div class="auto-grid">${pos}</div>` : '<div class="card empty">Позицій немає — бот чекає хорошого входу</div>'}`;
+
+  // 4. what it sees now and why it does not enter
+  const SB = {go: ['ok', 'входить'], busy: ['ok', 'ордер…'], in: ['acc', 'у позиції'], wait: ['', 'чекає'], skip: ['', 'пропускає']};
+  const watch = (a.watch || []).map(w => `<tr class="${w.state === 'skip' ? 'faint' : ''}">
+      <td><span class="sym">${esc(w.sym)}</span>${w.boosted ? ' <span class="sub">📊</span>' : ''}</td>
+      <td><span class="badge ${SB[w.state][0]}">${SB[w.state][1]}</span></td>
+      <td class="r num ${w.expected_bps == null ? '' : w.expected_bps >= (w.min_bps ?? c.min_expected_bps ?? 0) ? 'pos' : 'neg'}" title="поріг входу ${sb2(w.min_bps ?? c.min_expected_bps)} bps">${w.expected_bps == null ? '—' : sb(w.expected_bps)}</td>
+      <td class="r num hide-m">${w.pct == null ? '—' : Math.round(w.pct * 100) + '%'}</td>
+      <td class="r num hide-m">${w.max_usd == null ? '—' : w.max_usd > 0 ? rate(w.max_usd) : '<span class="warn-t">не тримає</span>'}</td>
+      <td class="sub">${esc(w.why)}</td></tr>`).join('');
+  const watchBlock = `<div class="card flush"><div class="card-head"><h2>Що бачить зараз</h2><span class="sub hint">вхід: спред у зоні ≥ ${Math.round((c.entry_pct ?? 0.65) * 100)}% · коло обіцяє ≥ ${sb2(c.min_expected_bps)} bps${ownMin ? ' (у частини ринків свій поріг)' : ''} · стакан тримає шматок</span></div>
+    ${watch ? `<div class="scrollx"><table class="tbl"><thead><tr><th>Ринок</th><th>Стан</th><th class="r">Очікувано, bps</th><th class="r hide-m">Зона</th><th class="r hide-m">По стакану</th><th>Чому</th></tr></thead><tbody>${watch}</tbody></table></div>`
+      : '<div class="empty">Бот ще не переглянув ринки</div>'}</div>`;
+
+  // 5. finished cycles
+  const ICO = {'коло в плюс': '💰', 'стоп': '🛑', 'задовго': '⏳', 'захист від ліквідації': '🛡', 'вручну': '✋', 'зона виходу': '🔵'};
+  const cyc = (a.cycles || []).slice(0, 15).map(x => `<tr>
+      <td><span class="sym">${x.mode === 'live' ? '⚡' : '🧪'} ${esc(x.sym)}</span></td>
+      <td class="sub">${new Date(x.closed * 1000).toLocaleString('uk-UA', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}</td>
+      <td class="r num hide-m">${leg(x.max_usd)}</td><td class="r sub hide-m">${hm(x.closed - x.opened)}</td>
+      <td>${ICO[x.reason] || '•'} <span class="sub">${esc(x.reason)}</span></td>
+      <td class="r num ${tone(x.pnl_usd)}"><b>${usd(x.pnl_usd)}</b></td>
+      <td class="r num hide-m ${x.signal_usd == null ? '' : tone(x.pnl_usd - x.signal_usd)}">${x.signal_usd == null ? '—' : usd(x.pnl_usd - x.signal_usd)}</td></tr>`).join('');
+  const cycBlock = `<div class="card flush"><div class="card-head"><h2>Завершені кола</h2><span class="sub hint">⚡ живі · 🧪 папір</span></div>
+    ${cyc ? `<div class="scrollx"><table class="tbl"><thead><tr><th>Ринок</th><th>Закрито</th><th class="r hide-m">Нога</th><th class="r hide-m">Тримав</th><th>Причина</th><th class="r">Коло</th><th class="r hide-m">Затримка</th></tr></thead><tbody>${cyc}</tbody></table></div>`
+      : '<div class="empty">Ще жодного завершеного кола</div>'}</div>`;
+
+  // 6. rules, folded
+  const rules = `<details class="help card"><summary>Правила бота</summary><ul class="auto-rules">
+    <li><b>Ринки:</b> ${esc((a.universe || []).join(', ') || '—')}. Де у вас ручна позиція — бот не чіпає.</li>
+    <li><b>Вхід:</b> спред у найкращих ${Math.round((1 - (c.entry_pct ?? 0.65)) * 100)}% останньої години, коло коштує ≤ ${c.max_cost_bps} bps і обіцяє ≥ ${sb2(c.min_expected_bps)} bps${ownMin ? ` (свій поріг там, де хедж на Core прослизає менше чи більше: ${byMk(c.min_expected_bps_by_symbol)} bps)` : ''}, стакан тримає всю позицію (коло ≤ 1 bps). Сигнал має протриматись ${c.confirm_runs} перевірки.</li>
+    <li><b>Розмір:</b> шматки по ${a.normal_chunk_usd != null && a.normal_chunk_usd !== a.chunk_usd ? `${leg(a.normal_chunk_usd)} (глибокі ринки ${leg(a.chunk_usd)})` : leg(a.chunk_usd)} до ${leg(a.max_usd)} на ногу${(c.deep_symbols || []).length ? ` (${esc(c.deep_symbols.join(', '))} — до ${leg(a.deep_max_usd ?? c.deep_max_usd)})` : ''}${a.balance_cap && c.balance_sizing ? ` · від балансу: менший акаунт × ${c.leverage}x × ${c.max_margin_pct}% = ${leg(a.balance_cap)} на всі позиції, звичайний ринок ${Math.round(c.balance_sizing.normal_share * 100)}%, глибокий ${Math.round(c.balance_sizing.deep_share * 100)}% (стеля ${leg(c.live_max_usd)} / ${leg(c.deep_max_usd)})` : ''}, до ${c.max_positions} позицій (на тонкому стакані < $${Math.round((c.thin_depth_usd||0)/1000)}k — один шматок, без доборів); маржа бота + ваших ≤ ${c.max_margin_pct}% кожного акаунта (плече ${c.leverage}x).</li>
+    <li><b>Вихід у плюс:</b> коли повне коло ≥ +${c.profit_bps} bps від розміру і тримається ${c.exit_hold_sec} с; якщо коло вище цілі на $${c.exit_cushion_per_1k} на $1k ноги і більше — виходить одразу. Середній холд останніх ${c.avg_hold_n} кіл тримається ≥ ${c.min_hold_min} хв (зараз ${a.avg_hold_min == null ? '—' : Math.round(a.avg_hold_min) + ' хв'}): поки так, швидкий плюс закривається одразу; інакше в перші ${c.min_hold_min} хв — лише при колі ≥ +$${c.early_exit_usd}. Після ${c.stale_hours} г у позиції — вже з колом ≥ −$${c.stale_loss_per_1k} на кожну $1k ноги (на $500 — −$${(c.stale_loss_per_1k / 2).toFixed(3)}), щоб звільнити місце.</li>
+    <li><b>Стоп:</b> коло ≤ −$${c.stop_usd} на кожні $${c.stop_per_usd || 1000} ноги протягом ${Math.round((c.stop_hold_sec || 0) / 60)} хв · максимум ${c.max_hold_hours} г у позиції · за ${c.liq_close_pct}% до ліквідації закриває одразу.</li>
+    <li><b>Ривки:</b> якщо спред за хвилину гуляє більше ${c.jolt_bps} bps — ні входів, ні виходів (окрім захисту від ліквідації).</li>
+    <li><b>Ордери:</b> ${m === 'live' ? 'market IOC на RH через API, Core докриває авто-хедж; до ' + c.live_max_orders_per_hour + ' ордерів на годину' : 'папір: ціни зі стаканів через затримку виконання'}.</li>
+  </ul></details>`;
+
+  return `<div class="page-head"><h1>🤖 Авто-трейдер</h1>${modeBadge}</div>
+    ${status}${kpis}${posBlock}${watchBlock}${cycBlock}${rules}`;
+}
+
+function bestCard(){
+  const p = S.picks; if (!p) return '';
+  const b = (p.rows || []).find(r => r.best), c = p.cfg || {};
+  const fee = v => v == null ? '?' : (v * 100).toFixed(3).replace(/0+$/, '') + '%';
+  const feeNote = `Комісія тейкера з ваших угод: RH ${fee(p.fees?.rh)} · Core ${fee(p.fees?.core)} (враховано в розрахунку)`;
+  if (!b) {
+    const goodRow = [...(p.rows || [])].filter(r => r.pct != null && r.pct >= (c.good_pct ?? 0.85) && r.expected_bps != null
+      && r.expected_bps >= (c.good_min_expected_bps ?? -10) && (r.premium_pct == null || r.premium_pct >= c.min_premium_pct))
+      .sort((x, y) => y.expected_bps - x.expected_bps)[0];
+    const cheap = goodRow || [...(p.rows || [])].filter(r => r.expected_bps != null).sort((x, y) => y.expected_bps - x.expected_bps)[0];
+    return `<div class="card"><div class="card-head"><h2>🎯 Найкращий вхід</h2><span class="sub">шанс ≥ ${Math.round((c.min_odds||0.7)*100)}% · очікування ≥ ${c.min_expected_bps} bps · Premium ≥ ${c.min_premium_pct}%</span></div>
+    <div class="muted">Зараз жоден бустований ринок не проходить умови — чекаємо кращого спреду.</div>
+    ${cheap ? `<div class="kv"><div><span>${goodRow ? '🟢 Хороший момент (зона входу)' : 'Найдешевший зараз'}</span><b>${esc(cheap.sym)}${goodRow ? ' · краще за ' + Math.round(cheap.pct * 100) + '% вікна' : ''}</b></div>
+      <div><span>Очікувано за коло</span><b class="num ${tone(cheap.expected_usd)}">${usd(cheap.expected_usd)} (${fmt(cheap.expected_bps)} bps)</b></div>
+      <div><span>Коло коштує (стакани + комісії)</span><b class="num">${cheap.cost_bps.toFixed(1)} bps</b></div>
+      <div><span>Шанс вийти в 0 за ${c.hold_hours}г</span><b class="num">${cheap.odds == null ? '—' : Math.round(cheap.odds*100) + '%'}</b></div></div>` : ''}
+    <div class="sub" style="margin-top:6px">${feeNote}</div></div>`;
+  }
+  const t = b.median_min == null ? '' : b.median_min >= 90 ? (b.median_min/60).toFixed(1) + ' г' : Math.round(b.median_min) + ' хв';
+  return `<div class="card" style="border-color:color-mix(in srgb,var(--pos) 45%,transparent)">
+    <div class="card-head"><h2>🎯 Найкращий вхід зараз: ${esc(b.sym)}</h2><span class="badge ok">${esc(dirShort(b.dir_label))}</span></div>
+    <div class="kv">
+      <div><span>Шанс вийти в 0 за ${c.hold_hours}г</span><b class="num pos">${Math.round(b.odds*100)}%</b></div>
+      <div><span>Медіанний час</span><b class="num">${t || '—'}</b></div>
+      <div><span>Вхід зараз</span><b class="num ${tone(b.entry_bps)}">${fmt(b.entry_bps)} bps</b></div>
+      <div><span>Спред має повернутись на</span><b class="num">${b.cost_bps.toFixed(1)} bps</b></div>
+      <div><span>Очікувано за коло</span><b class="num ${tone(b.expected_usd)}">${usd(b.expected_usd)}</b></div>
+      <div><span>Premium на RH</span>${premCell(b.premium_pct)}</div>
+    </div>
+    ${b.report && (b.report.rel === 'сьогодні' || b.report.rel === 'завтра') ? `<div class="sub warn-t">⚠️ Звіт ${esc(b.report.rel)} (${esc(b.report.when)}) — не тримайте велике плече через ніч звіту</div>` : ''}
+    <div class="sub" style="margin-top:6px">${feeNote}</div></div>`;
+}
+
+function dayDetail(data, pts, ppp, cost, costTone){
+  if (!data) return '<div class="muted">Завантаження…</div>';
+  const tm = ms => new Date(ms).toLocaleTimeString('uk-UA', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  const dt = ms => new Date(ms).toLocaleString('uk-UA', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+  const dur = h => { const m = Math.round(h * 60); return m >= 60 ? `${Math.floor(m/60)}г${String(m%60).padStart(2,'0')}` : `${m} хв`; };
+  const cyc = data.cycles.length ? `<table class="tbl"><thead><tr><th>Ринок</th><th>Напрямок</th><th>Відкрито → закрито</th><th class="r">Утримання</th>
+      <th class="r">Обсяг</th><th class="r">Витрати</th><th class="r hide-m">Комісії</th><th class="r hide-m">Фандинг</th><th class="r hide-m">Спред вхід → вихід</th><th class="r hide-m">⚡ Лайв</th></tr></thead><tbody>
+    ${data.cycles.map(c => `<tr><td class="sym">${esc(c.sym)}</td><td class="sub">${c.direction === 'short_rh' ? 'шорт RH · лонг Core' : 'лонг RH · шорт Core'}</td>
+      <td class="num">${dt(c.opened)} → ${tm(c.closed)}</td><td class="r num">${dur(c.hours)}</td><td class="r num">${money(c.volume_usd)}</td>
+      <td class="r num ${costTone(-c.pnl_usd)}">${cost(-c.pnl_usd)}</td><td class="r num hide-m">$${c.fees_usd.toFixed(2)}</td>
+      <td class="r num hide-m ${tone(c.funding_usd)}">${c.funding_usd == null ? '—' : usd(c.funding_usd)}</td>
+      <td class="r num hide-m">${fmt(c.entry_spread_bps)} → ${fmt(c.exit_spread_bps)}</td><td class="r num hide-m">${pts(c.live_points)}</td></tr>`).join('')}</tbody></table>`
+    : '<div class="sub">Цього дня жодне коло не закрилось.</div>';
+  const fills = data.fills.length ? `<table class="tbl"><thead><tr><th>Час</th><th>Біржа</th><th>Ринок</th><th>Дія</th><th class="r">Кількість</th>
+      <th class="r">Ціна</th><th class="r">Сума</th><th class="r hide-m">Комісія</th></tr></thead><tbody>
+    ${data.fills.map(f => `<tr><td class="num">${tm(f.ts)}</td><td><span class="badge ${f.inst === 'rh' ? 'acc' : ''}">${f.inst === 'rh' ? 'RH' : 'Core'}</span></td>
+      <td class="sym">${esc(f.sym)}</td><td class="${f.side === 'buy' ? 'pos' : 'neg'}">${f.side === 'buy' ? 'купівля' : 'продаж'}</td>
+      <td class="r num">${f.size}</td><td class="r num">${f.price}</td><td class="r num">${money(f.usd)}</td>
+      <td class="r num hide-m">$${f.fee_usd.toFixed(3)}<span class="sub"> ${f.taker ? 'тейкер' : 'мейкер'}</span></td></tr>`).join('')}</tbody></table>`
+    : '<div class="sub">Угод цього дня немає.</div>';
+  return `<div style="display:flex;flex-direction:column;gap:12px">
+    <div><h2 style="margin-bottom:6px">Кола, закриті цього дня</h2><div class="scrollx">${cyc}</div></div>
+    <div><h2 style="margin-bottom:6px">Угоди <span class="sub">(${data.fills.length}, час ваш локальний)</span></h2><div class="scrollx">${fills}</div></div></div>`;
+}
+
+function pageStats(){
+  const st = S.stats, j = S.journal; if (!st) return '<div class="muted">Завантаження…</div>';
+  const view = S.statsView || 'day';
+  const pts = v => v == null ? '—' : v.toLocaleString('en-US', {maximumFractionDigits: v < 10 ? 3 : 1});
+  const ppp = v => v == null ? '—' : '$' + (v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
+  const rng = (a, b, f) => a == null || b == null ? '—' : f(a) + '–' + f(b);
+  const cost = v => v == null ? '—' : (v > 0 ? '−' : v < 0 ? '+' : '') + '$' + Math.abs(v).toFixed(2);   // cost > 0 is money spent
+  const costTone = v => v == null ? '' : v > 0 ? 'neg' : 'pos';
+  const d2 = s => new Date(s + 'T00:00:00Z').toLocaleDateString('uk-UA', {day:'2-digit', month:'2-digit', timeZone:'UTC'});
+  const R = st.ratio || {low: 15, high: 20, calibrated: false};
+  const ratioTxt = R.calibrated ? `×${R.low.toFixed(1)}–${R.high.toFixed(1)}` : `×${R.low}–${R.high}`;
+  const nextDrop = st.next_drop ? new Date(st.next_drop).toLocaleString('uk-UA', {weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '—';
+  const today = new Date().toISOString().slice(0, 10);
+  const day = st.days.find(d => d.day === today) || {day: today, trades: 0, volume_usd: 0, cost_usd: 0, fees_usd: 0, per10k_usd: null, live_points: null};
+  const wk = st.weeks[0] || {};
+  const t = st.total;
+
+  // the five tiles follow the selected period
+  let tiles;
+  if (view === 'day') {
+    const est = day.live_points ? [day.live_points * (1 + R.low), day.live_points * (1 + R.high)] : null;
+    tiles = [kpi('Обсяг сьогодні', money(day.volume_usd), `${day.trades} угод`),
+      kpi('Витрати сьогодні', cost(day.cost_usd), `комісії $${(day.fees_usd || 0).toFixed(2)}`, costTone(day.cost_usd)),
+      kpi('На $10k обсягу', cost(day.per10k_usd), 'витрати на кожні $10k', costTone(day.per10k_usd)),
+      kpi('⚡ Лайв-поінти сьогодні', pts(day.live_points), est ? `≈ ${rng(est[0], est[1], pts)} разом з тижневими` : 'основні — у тижневому дропі'),
+      kpi('≈ Ціна 1 поінта', est && day.cost_usd > 0 ? rng(day.cost_usd / est[1], day.cost_usd / est[0], ppp) : '—', `прогноз ${ratioTxt}`, 'warn-t')];
+  } else if (view === 'week') {
+    const fc = wk.forecast;
+    tiles = [kpi('Обсяг тижня', money(wk.volume_usd), `${d2(wk.week_start || today)}–${d2(wk.week_end || today)} · ${wk.trades || 0} угод`),
+      kpi('Витрати тижня', cost(wk.cost_usd), 'кола, закриті цього тижня', costTone(wk.cost_usd)),
+      kpi('На $10k обсягу', cost(wk.per10k_usd), 'витрати на кожні $10k', costTone(wk.per10k_usd)),
+      kpi('Поінти тижня', wk.drop_points != null ? pts((wk.live_points || 0) + wk.drop_points)
+          : fc ? '≈ ' + rng((wk.live_points || 0) + fc.weekly_low, (wk.live_points || 0) + fc.weekly_high, pts) : pts(wk.live_points),
+          `⚡ ${pts(wk.live_points)} лайв · 🎁 ${wk.drop_points != null ? pts(wk.drop_points) : 'дроп ' + nextDrop}`),
+      kpi('Ціна 1 поінта', wk.cost_per_point != null ? ppp(wk.cost_per_point) : fc ? '≈ ' + rng(fc.cpp_low, fc.cpp_high, ppp) : '—',
+          wk.cost_per_point != null ? 'факт' : `прогноз ${ratioTxt} до дропу`, wk.cost_per_point != null ? '' : 'warn-t')];
+  } else {
+    tiles = [kpi('Обсяг', money(t.volume_usd), `${t.trades} угод`),
+      kpi('Витрати', cost(t.cost_usd), `комісії $${(t.fees_usd || 0).toFixed(2)}`, costTone(t.cost_usd)),
+      kpi('На $10k обсягу', cost(t.per10k_usd), 'витрати на кожні $10k', costTone(t.per10k_usd)),
+      kpi('Поінти', pts(t.points_got != null ? t.points_got : (t.live_points || 0) + (t.weekly_points || 0)),
+          `⚡ ${pts(t.live_points)} лайв · 🎁 ${pts(t.weekly_points)} основні` +
+          (t.this_week ? ` · цей тиждень ≈ +${rng(t.this_week.weekly_low, t.this_week.weekly_high, pts)} у дропі` : '')),
+      kpi('Ціна 1 поінта', t.cpp_done != null ? ppp(t.cpp_done) : '—',
+          (t.done_weeks ? `факт за ${t.done_weeks} тиж.` : 'дропів ще не було') +
+          (t.this_week && t.this_week.cpp_low != null ? ` · цей тиждень ≈ ${rng(t.this_week.cpp_low, t.this_week.cpp_high, ppp)}` : ''))];
+  }
+
+  const dayTable = `<table class="tbl"><thead><tr><th>День</th><th class="r">Угод</th><th class="r">Обсяг</th><th class="r">Витрати</th><th class="r">на $10k</th><th class="r">⚡ Лайв-поінти</th></tr></thead><tbody>
+    ${st.days.map(d => `<tr class="clickable ${S.openDay === d.day ? 'open' : ''}" data-day="${d.day}"><td class="num">${S.openDay === d.day ? '▾' : '▸'} ${d2(d.day)}</td><td class="r num">${d.trades}</td><td class="r num">${money(d.volume_usd)}</td>
+      <td class="r num ${costTone(d.cost_usd)}">${cost(d.cost_usd)}</td><td class="r num ${costTone(d.per10k_usd)}">${cost(d.per10k_usd)}</td><td class="r num">${pts(d.live_points)}</td></tr>
+      ${S.openDay === d.day ? `<tr class="detail"><td colspan="6">${dayDetail(S.dayData?.[d.day], pts, ppp, cost, costTone)}</td></tr>` : ''}`).join('')}</tbody></table>`;
+  const weekTable = `<table class="tbl"><thead><tr><th>Тиждень</th><th class="r">Угод</th><th class="r">Обсяг</th><th class="r">Витрати</th><th class="r">на $10k</th><th class="r">⚡ Лайв</th><th class="r">🎁 Основні</th><th class="r">$ / поінт</th><th></th></tr></thead><tbody>
+    ${st.weeks.map((w, wi) => `<tr><td class="num">${d2(w.week_start)}–${d2(w.week_end)}</td><td class="r num">${w.trades}</td><td class="r num">${money(w.volume_usd)}</td>
+      <td class="r num ${costTone(w.cost_usd)}">${cost(w.cost_usd)}</td><td class="r num ${costTone(w.per10k_usd)}">${cost(w.per10k_usd)}</td><td class="r num">${pts(w.live_points)}</td>
+      <td class="r num">${w.drop_points != null ? pts(w.drop_points) : w.forecast ? `<span class="warn-t">≈ ${rng(w.forecast.weekly_low, w.forecast.weekly_high, pts)}</span>` : '<span class="badge warn">чекаємо</span>'}</td>
+      <td class="r num"><b>${w.cost_per_point != null ? ppp(w.cost_per_point) : w.forecast ? `<span class="warn-t">≈ ${rng(w.forecast.cpp_low, w.forecast.cpp_high, ppp)}</span>` : '—'}</b></td>
+      <td class="r"><button class="cardbtn" data-card="w${wi}" title="Згенерувати картку">📸</button></td></tr>`).join('')}</tbody></table>`;
+  const dur = h => { const m = Math.round(h * 60); return m >= 60 ? `${Math.floor(m/60)}г${String(m%60).padStart(2,'0')}` : `${m} хв`; };
+  const dt = ms => new Date(ms).toLocaleString('uk-UA', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+  const allTables = !j ? '' : `
+    <div class="card flush"><div class="card-head"><h2>По тікерах</h2></div>${j.summary.by_sym.length ? `<table class="tbl"><thead><tr><th>Ринок</th><th class="r">Обсяг</th><th class="r">Витрати</th><th class="r">на $10k</th><th class="r hide-m">Комісії</th><th class="r hide-m">Сер. утримання</th></tr></thead><tbody>
+      ${j.summary.by_sym.map(b => `<tr><td class="sym">${esc(b.sym)}</td><td class="r num">${money(b.volume_usd)}</td><td class="r num ${costTone(-b.pnl_usd)}">${cost(-b.pnl_usd)}</td>
+        <td class="r num ${costTone(b.per10k_usd == null ? null : -b.per10k_usd)}">${cost(b.per10k_usd == null ? null : -b.per10k_usd)}</td><td class="r num hide-m">$${b.fees_usd.toFixed(2)}</td><td class="r num hide-m">${dur(b.avg_hours)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Ще немає даних</div>'}</div>
+    <div class="card flush"><div class="card-head"><h2>Кола</h2><span class="sub">від відкриття до повного закриття обох ніг</span></div>${j.cycles.length ? `<table class="tbl"><thead><tr><th>Ринок</th><th>Закрито</th><th class="r">Утримання</th><th class="r">Обсяг</th><th class="r">Витрати</th><th class="r hide-m">Спред вхід → вихід</th><th class="r hide-m">⚡ Лайв</th><th class="r hide-m">≈ $/поінт</th></tr></thead><tbody>
+      ${j.cycles.map(c => `<tr><td class="sym">${esc(c.sym)}</td><td class="num">${dt(c.closed)}</td><td class="r num">${dur(c.hours)}</td><td class="r num">${money(c.volume_usd)}</td>
+        <td class="r num ${costTone(-c.pnl_usd)}">${cost(-c.pnl_usd)}</td><td class="r num hide-m">${fmt(c.entry_spread_bps)} → ${fmt(c.exit_spread_bps)}</td>
+        <td class="r num hide-m">${pts(c.live_points)}</td><td class="r num hide-m">${c.est_cost_per_point != null ? '≈ ' + ppp(c.est_cost_per_point) : '—'}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Ще немає закритих кіл</div>'}</div>`;
+  const openN = Object.keys(st.open || {}).length;
+  return `
+    <div class="page-head"><h1>Статистика</h1><div class="actions">
+      ${view !== 'day' ? `<button class="btn" data-card="${view === 'all' ? 'all' : 'w0'}">📸 Картка</button>` : ''}
+      <div class="seg" id="sview">${[['day','По днях'],['week','По тижнях'],['all','Весь час']].map(([k,l]) => `<button data-sv="${k}" class="${k===view?'on':''}">${l}</button>`).join('')}</div></div></div>
+    <div class="kpis k5">${tiles.join('')}</div>
+    ${!st.points_enabled ? `<div class="card small muted">Поінти: ${esc(st.points_error || 'немає токена')}</div>` : ''}
+    ${view === 'all' ? allTables : `<div class="card flush">${view === 'day' ? (st.days.length ? dayTable : '<div class="empty">Ще немає даних</div>') : weekTable}</div>`}
+    <div class="sub">Витрати — з ваших реальних угод і комісій, за кола, закриті в цей день чи тиждень${openN ? ` · відкрито кіл зараз: ${openN}` : ''}.
+      Основні поінти приходять дропом у пт ~12:30 UTC (наступний: ${nextDrop}); до дропу «≈» — прогноз: лайв ${ratioTxt}${R.calibrated ? '' : ', уточниться після першого дропу'}.</div>`;
+}
+
+// ---- shareable PnL-style card (canvas → PNG) ----
+function cardData(key){
+  const st = S.stats; if (!st) return null;
+  const d2 = s => new Date(s + 'T00:00:00Z').toLocaleDateString('uk-UA', {day:'2-digit', month:'2-digit', timeZone:'UTC'});
+  const pts = v => v == null ? '—' : v.toLocaleString('en-US', {maximumFractionDigits: v < 10 ? 2 : 1});
+  const ppp = v => v == null ? '—' : '$' + (v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
+  const cost = v => v == null ? '—' : (v > 0 ? '−' : v < 0 ? '+' : '') + '$' + Math.abs(v).toFixed(2);
+  const tone = v => v == null ? '' : v > 0 ? 'neg' : 'pos';
+  const vol = v => '$' + Math.round(v || 0).toLocaleString('en-US');
+  if (key === 'all') {
+    const t = st.total;
+    const got = t.points_got != null ? t.points_got : (t.live_points || 0) + (t.weekly_points || 0);
+    return {period: 'Весь час', sub: `${st.weeks.length} тиж. фарму · ${t.trades} угод`, big: ppp(t.cpp_done),
+      bigLabel: t.done_weeks ? `Ціна 1 поінта · факт за ${t.done_weeks} тиж.` : 'Ціна 1 поінта', est: false,
+      stats: [['Обсяг', vol(t.volume_usd)], ['Витрати', cost(t.cost_usd), tone(t.cost_usd)],
+        ['Поінти', pts(got)], ['На $10k', cost(t.per10k_usd), tone(t.per10k_usd)]]};
+  }
+  const w = st.weeks[+key.slice(1)]; if (!w) return null;
+  const fc = w.forecast, done = w.drop_points != null;
+  const ptsTxt = done ? pts((w.live_points || 0) + w.drop_points)
+    : fc ? '≈' + pts((w.live_points || 0) + fc.weekly_low) + '–' + pts((w.live_points || 0) + fc.weekly_high) : pts(w.live_points);
+  return {period: `Тиждень ${d2(w.week_start)}–${d2(w.week_end)}`, sub: `${w.trades} угод`,
+    big: done ? ppp(w.cost_per_point) : fc && fc.cpp_low != null ? '≈ ' + ppp(fc.cpp_low) + '–' + ppp(fc.cpp_high).slice(1) : '—',
+    bigLabel: done ? 'Ціна 1 поінта' : 'Ціна 1 поінта · прогноз до дропу', est: !done,
+    stats: [['Обсяг', vol(w.volume_usd)], ['Витрати', cost(w.cost_usd), tone(w.cost_usd)],
+      ['Поінти', ptsTxt], ['На $10k', cost(w.per10k_usd), tone(w.per10k_usd)]]};
+}
+
+function drawCard(c){
+  const W = 1200, H = 675, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const sans = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const mono = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+  const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#161b22'); bg.addColorStop(1, '#0a0e14');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(W - 170, 150, 10, W - 170, 150, 420);
+  glow.addColorStop(0, 'rgba(88,166,255,0.28)'); glow.addColorStop(1, 'rgba(88,166,255,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(88,166,255,0.10)'; g.lineWidth = 2;   // two faint "spread" lines
+  for (let i = 0; i < 2; i++) {
+    g.beginPath();
+    for (let x = 0; x <= W; x += 20) { const y = 395 + i * 26 + Math.sin(x / 90 + i) * 18; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke();
+  }
+  g.fillStyle = '#58a6ff'; g.font = `700 22px ${sans}`; g.fillText('LIGHTER  ·  RH ⇄ CORE', 64, 84);
+  g.fillStyle = '#8b949e'; g.font = `500 22px ${sans}`; g.fillText('Хедж-фарм поінтів', 64, 118);
+  g.textAlign = 'right'; g.fillStyle = '#e6edf3'; g.font = `600 30px ${sans}`; g.fillText(c.period, W - 64, 86);
+  g.fillStyle = '#6e7681'; g.font = `500 20px ${sans}`; g.fillText(c.sub, W - 64, 118); g.textAlign = 'left';
+  g.fillStyle = '#8b949e'; g.font = `500 24px ${sans}`; g.fillText(c.bigLabel, 64, 214);
+  g.fillStyle = c.est ? '#d29922' : '#e3b54f';
+  let size = 112; g.font = `700 ${size}px ${mono}`;
+  while (g.measureText(c.big).width > W - 128 && size > 48) { size -= 6; g.font = `700 ${size}px ${mono}`; }
+  g.fillText(c.big, 60, 214 + size + 4);
+  const y0 = 490, cw = (W - 128) / 4;
+  c.stats.forEach(([label, val, tn], i) => {
+    const x = 64 + i * cw;
+    g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x, y0 - 8, 2, 92);
+    g.fillStyle = '#8b949e'; g.font = `500 21px ${sans}`; g.fillText(label, x + 18, y0 + 18);
+    g.fillStyle = tn === 'neg' ? '#ff6b6b' : tn === 'pos' ? '#3fb950' : '#e6edf3';
+    let fs = 34; g.font = `600 ${fs}px ${mono}`;
+    while (g.measureText(val).width > cw - 30 && fs > 18) { fs -= 2; g.font = `600 ${fs}px ${mono}`; }
+    g.fillText(val, x + 18, y0 + 64);
+  });
+  g.fillStyle = '#6e7681'; g.font = `500 18px ${sans}`;
+  g.fillText('Витрати = реальні угоди й комісії на обох біржах', 64, H - 40);
+  g.textAlign = 'right'; g.fillText(new Date().toLocaleDateString('uk-UA'), W - 64, H - 40); g.textAlign = 'left';
+  return cv;
+}
+
+function openCard(key){
+  const c = cardData(key); if (!c) return;
+  const cv = drawCard(c);
+  const name = key === 'all' ? 'lighter-all-time.png' : `lighter-week-${(S.stats.weeks[+key.slice(1)] || {}).week_start || 'x'}.png`;
+  const wrap = document.createElement('div'); wrap.className = 'shot';
+  wrap.innerHTML = `<div class="shot-box"><div class="row" style="justify-content:space-between;align-items:center"><b>Картка · ${esc(c.period)}</b>
+    <button class="btn" data-x>✕</button></div><div class="cv"></div><div class="row">
+    <span class="sub" data-msg style="margin-right:auto;align-self:center"></span>
+    ${navigator.canShare ? '<button class="btn" data-share>Поділитися</button>' : ''}
+    <button class="btn" data-copy>Копіювати</button><button class="btn" data-dl>Завантажити PNG</button></div></div>`;
+  wrap.querySelector('.cv').appendChild(cv);
+  const msg = t => { wrap.querySelector('[data-msg]').textContent = t; };
+  const blob = () => new Promise(r => cv.toBlob(r, 'image/png'));
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); };
+  document.addEventListener('keydown', onKey);
+  wrap.onclick = e => { if (e.target === wrap) close(); };
+  wrap.querySelector('[data-x]').onclick = close;
+  wrap.querySelector('[data-dl]').onclick = () => { const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = name; a.click(); };
+  wrap.querySelector('[data-copy]').onclick = async () => {
+    try { await navigator.clipboard.write([new ClipboardItem({'image/png': blob()})]); msg('Скопійовано ✓'); }
+    catch { msg('Браузер не дав скопіювати — завантаж PNG'); }
+  };
+  const sh = wrap.querySelector('[data-share]');
+  if (sh) sh.onclick = async () => {
+    try {
+      const f = new File([await blob()], name, {type: 'image/png'});
+      if (navigator.canShare({files: [f]})) await navigator.share({files: [f]}); else msg('Тут поділитися не вийде — завантаж PNG');
+    } catch {}
+  };
+  document.body.appendChild(wrap);
+}
+
+function pageBoosts(){
+  const b = S.boosts; if (!b) return '<div class="muted">Завантаження…</div>';
+  const d = s => new Date(s + 'T00:00:00Z').toLocaleDateString('uk-UA', {day:'2-digit', month:'2-digit', timeZone:'UTC'});
+  const thisW = b.rows.filter(r => r.report?.this_week), nextW = b.rows.filter(r => r.report?.next_week);
+  const rest = b.rows.filter(r => !r.report);
+  const relBadge = r => !r.report ? '' : `<span class="badge ${r.report.rel==='вже був'?'':r.report.rel==='сьогодні'||r.report.rel==='завтра'?'warn':'acc'}">${esc(r.report.rel)}</span>`;
+  const pk = Object.fromEntries((S.picks?.rows || []).map(p => [p.sym, p]));
+  const hh = S.picks?.cfg?.hold_hours || 7;
+  const oddsCell = p => !p ? '<span class="faint">—</span>' : p.odds == null ? '<span class="faint" title="мало історії">—</span>' :
+    `<span class="num ${p.odds>=0.7?'pos':p.odds>=0.5?'warn-t':'neg'}" title="${esc(p.samples)} схожих моментів в історії">${Math.round(p.odds*100)}%</span>` +
+    `<div class="sub">${p.median_min!=null?'≈ '+(p.median_min>=90?(p.median_min/60).toFixed(1)+' г':Math.round(p.median_min)+' хв'):''}</div>`;
+  const pickBadge = p => !p ? '' : p.best ? ' <span class="badge ok">🥇 найкращий</span>' : p.eligible ? ' <span class="badge ok">✓</span>' :
+    ` <span class="badge" title="${esc(p.reasons.join(', '))}">${esc(p.reasons[0] || '')}</span>`;
+  const tbl = (list, withReport, empty) => list.length ? `<table class="tbl"><thead><tr><th></th><th>Ринок</th>${withReport?'<th>Звіт</th>':''}
+      ${withReport?`<th class="r" title="Як часто спред повертався настільки, щоб коло вийшло в 0, протягом ${hh} г">Шанс 0 за ${hh}г</th>`:''}
+      <th class="r">Premium на RH</th><th class="r hide-m">Обсяг / хв</th><th class="hide-m">Сигнал</th><th class="r">Очікувано за коло</th></tr></thead><tbody>
+      ${list.map(r => `<tr class="clickable" data-go-scan="${esc(r.sym)}">
+        <td style="width:28px">${starBtn(r.sym)}</td>
+        <td><span class="sym">${esc(r.sym)}</span> <span class="sub">${esc(r.cls_label || '')}</span>${withReport ? pickBadge(pk[r.sym]) : ''}<div class="sub">${esc(dirShort(r.dir_label || ''))}${r.boosted?' · 2.5x':''}</div></td>
+        ${withReport ? `<td>${relBadge(r)}<div class="sub">${esc(r.report.day_label)} · ${esc(r.report.when)}</div></td><td class="r">${oddsCell(pk[r.sym])}</td>` : ''}
+        <td class="r">${premCell(r.premium_pct)}</td>
+        <td class="r hide-m num">${rate(r.usd_per_min)}</td>
+        <td class="hide-m">${r.signal ? sigBadge(r.signal) : ''}</td>
+        <td class="r"><span class="num ${tone(r.expected_usd)}">${usd(r.expected_usd)}</span><div class="sub num">${fmt(r.expected_bps)} bps</div>${maxSize(r)}</td>
+      </tr>`).join('')}</tbody></table>` : `<div class="empty">${empty}</div>`;
+  return `
+    <div class="page-head"><div><h1>Бусти тижня</h1><div class="sub">тиждень поінтів ${d(b.week[0])}–${d(b.week[1])} (пт–чт)</div></div>
+      <div class="actions"><span class="field">Автовибране</span><div class="seg" id="auto">
+        <button data-a="1" class="${b.auto_watch?'on':''}">увімк</button><button data-a="0" class="${b.auto_watch?'':'on'}">вимк</button></div></div></div>
+    <div class="card small muted">📊 <b>Earnings-буст</b> — Lighter бустить ринок компанії, що звітує в цьому тижні поінтів, на додачу до хедж-бусту 2.5x.
+      <b>Premium</b> — частка обсягу на RH, де з одного боку угоди був Premium-акаунт (оцінка за останніми 100 угодами). Угоди Standard↔Standard поінтів не дають, тож нижче ~80% частина вашого обсягу може пропадати.
+      ${b.auto_watch ? 'Автовибране увімкнено: тікери зі звітом цього тижня самі потрапляють у ★ Вибране, а з новим тижнем — замінюються.' : ''}</div>
+    ${bestCard()}
+    <div class="card flush"><div class="card-head"><h2>Звітують цього тижня</h2><span class="sub">${thisW.length} ринків · рейтинг оновлюється щохвилини</span></div>
+      ${tbl(thisW, true, b.earnings_updated ? 'Цього тижня звітів по ринках RH немає' : 'Календар звітів ще вантажиться…')}</div>
+    <div class="card flush"><div class="card-head"><h2>Наступного тижня</h2><span class="sub">для планування</span></div>
+      ${tbl(nextW, true, 'Поки немає даних')}</div>
+    <details class="card flush"><summary class="card-head" style="cursor:pointer;padding:14px 16px">Інші RWA-ринки без звіту · Premium</summary>${tbl(rest, false, '—')}</details>`;
+}
+
+// --- render + wiring ---
+function render(){
+  document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.page === S.page));
+  document.body.classList.toggle('has-full', !!S.fullChart);
+  const n = S.pos?.pairs?.length || 0, bad = (S.pos?.pairs || []).some(p => p.status !== 'хедж');
+  $('#navpos').innerHTML = n ? `<span class="badge ${bad?'err':'ok'}">${n}</span>` : '';
+  // the page is rebuilt every few seconds: keep focus and caret in the input the user is typing in
+  const a = document.activeElement, focus = a && ['size', 'q'].includes(a.id) ? {id: a.id, pos: a.selectionStart} : null;
+  const nb = Object.values(S.scan?.reports || {}).filter(r => r && r.this_week && r.rel !== 'вже був').length;
+  $('#navboost').innerHTML = nb ? `<span class="badge warn">${nb}</span>` : '';
+  const open = document.querySelector('details[open] summary')?.textContent;
+  $('#page').innerHTML = S.page === 'scan' ? pageScan() : S.page === 'pos' ? pagePos() : S.page === 'boosts' ? pageBoosts()
+    : S.page === 'stats' ? pageStats() : S.page === 'auto' ? pageAuto() : pageOverview();
+  const na = S.auto?.open?.length || 0;
+  $('#navauto').innerHTML = na ? `<span class="badge warn">${na}</span>` : '';
+  if (open) document.querySelectorAll('details summary').forEach(s => { if (s.textContent === open) s.parentElement.open = true; });
+  if (focus) { const el = $('#' + focus.id); if (el) { el.focus(); try { el.setSelectionRange(focus.pos, focus.pos); } catch {} } }
+  // wide tables scroll sideways inside their card instead of being cut off on a phone
+  document.querySelectorAll('#page table.tbl').forEach(t => {
+    if (t.parentElement.classList.contains('scrollx')) return;
+    const w = document.createElement('div'); w.className = 'scrollx'; t.before(w); w.append(t);
+  });
+  wire();
+  drawChart();
+  drawPosCharts();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.fullChart) { S.fullChart = null; render(); return; }
+  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '');
+  if (e.key === '/' && !typing) { e.preventDefault(); if (S.page !== 'scan') go('scan'); setTimeout(() => $('#q')?.focus(), 0); }
+  if (e.key === 'Escape' && document.activeElement?.id === 'q') { S.q = ''; render(); }
+});
+
+function wire(){
+  const q = $('#q');
+  if (q) {
+    q.oninput = () => { S.q = q.value; render(); };
+    q.onkeydown = e => {   // Enter on a single match opens it
+      if (e.key !== 'Enter') return;
+      const hit = document.querySelectorAll('tr[data-sym]');
+      if (hit.length === 1) { openRow(hit[0].dataset.sym, true); render(); }
+    };
+  }
+  const qc = $('#qclear'); if (qc) qc.onclick = () => { S.q = ''; render(); $('#q')?.focus(); };
+  const size = $('#size');
+  if (size) {
+    let t; size.oninput = e => { clearTimeout(t); t = setTimeout(() => { const v = +e.target.value; if (v > 0) { S.size = v; store.set('size', v); refresh(); } }, 600); };
+  }
+  document.querySelectorAll('#win button').forEach(b => b.onclick = () => { S.win = +b.dataset.w; store.set('win', S.win); refresh(); });
+  document.querySelectorAll('#view button').forEach(b => b.onclick = () => { S.view = b.dataset.v; store.set('view', S.view); render(); });
+  const cls = $('#cls'); if (cls) cls.onchange = () => { S.cls = cls.value; store.set('clsf', S.cls); render(); };
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  document.querySelectorAll('#sview button').forEach(b => b.onclick = () => { S.statsView = b.dataset.sv; store.set('statsView', S.statsView); render(); });
+  document.querySelectorAll('[data-card]').forEach(b => b.onclick = e => { e.stopPropagation(); openCard(b.dataset.card); });
+  document.querySelectorAll('tr[data-day]').forEach(tr => tr.onclick = async () => {
+    const day = tr.dataset.day;
+    S.openDay = S.openDay === day ? null : day; render();
+    if (S.openDay) { try { S.dayData = {...(S.dayData || {}), [day]: await getJSON('/api/day?day=' + day)}; } catch {} render(); }
+  });
+  document.querySelectorAll('[data-go-scan]').forEach(tr => tr.onclick = () => { S.q = tr.dataset.goScan; openRow(tr.dataset.goScan, true); go('scan'); });
+  document.querySelectorAll('#auto button').forEach(b => b.onclick = async () => {
+    try { const r = await getJSON('/api/auto_watch', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({on: b.dataset.a === '1'})});
+      S.boosts = {...S.boosts, auto_watch: r.auto_watch}; S.watch = r.watchlist; } catch {}
+    refresh(); });
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = async () => {
+    const sym = b.dataset.close;
+    if (!confirm(`Закрити ${sym} зараз? Ринковий ордер на RH, Core докриє авто-хедж. Коло зараз ≈ ${b.dataset.v}.`)) return;
+    b.disabled = true; b.textContent = 'Закриваю…';
+    try {
+      const r = await getJSON('/api/auto/close', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Dashboard': '1'},
+                                                 body: JSON.stringify({sym})});
+      if (!r.ok) { alert(`${sym}: ${r.error}`); b.disabled = false; b.textContent = 'Закрити зараз'; }
+    } catch (e) { alert(`${sym}: не вдалося — ${e}`); b.disabled = false; b.textContent = 'Закрити зараз'; }
+    refresh(); });
+  document.querySelectorAll('[data-close-manual]').forEach(b => b.onclick = async () => {
+    const sym = b.dataset.closeManual;
+    if (!confirm(`Закрити ручну позицію ${sym} зараз? Ринковий ордер на RH через API (лише зменшення), Core докриє авто-хедж. Коло зараз ≈ ${b.dataset.v}.`)) return;
+    b.disabled = true; b.textContent = 'Закриваю…';
+    try {
+      const r = await getJSON('/api/manual/close', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Dashboard': '1'},
+                                                   body: JSON.stringify({sym})});
+      if (r.ok) MANUAL_CLOSING[sym] = Date.now();
+      else { alert(`${sym}: ${r.error}`); b.disabled = false; b.textContent = 'Закрити зараз'; }
+    } catch (e) { alert(`${sym}: не вдалося — ${e}`); b.disabled = false; b.textContent = 'Закрити зараз'; }
+    refresh(); });
+  document.querySelectorAll('[data-star]').forEach(b => b.onclick = e => { e.stopPropagation(); toggleWatch(b.dataset.star); });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = e => { e.stopPropagation(); saveWatch(S.watch.filter(x => x !== b.dataset.del)); });
+  document.querySelectorAll('tr[data-sym]').forEach(tr => {
+    tr.onclick = () => { openRow(tr.dataset.sym, !S.opens.has(tr.dataset.sym)); render(); };
+    tr.ondragstart = e => { S.dragging = true; tr.classList.add('dragging'); e.dataTransfer.setData('text/plain', 'in:' + tr.dataset.sym); };
+    tr.ondragend = () => { S.dragging = false; tr.classList.remove('dragging'); };
+  });
+  document.querySelectorAll('.wchip').forEach(c => {
+    c.ondragstart = e => { S.dragging = true; e.dataTransfer.setData('text/plain', 'out:' + c.dataset.w); };
+    c.ondragend = () => { S.dragging = false; };
+  });
+  const drop = $('#drop');
+  if (drop) {
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = e => { if (!drop.contains(e.relatedTarget)) drop.classList.remove('over'); };
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); S.dragging = false;
+      const d = e.dataTransfer.getData('text/plain'); if (d.startsWith('in:') && !S.watch.includes(d.slice(3))) saveWatch([...S.watch, d.slice(3)]); };
+  }
+  // dragging a chip anywhere outside the watch card removes it
+  document.body.ondragover = e => e.preventDefault();
+  document.body.ondrop = e => { e.preventDefault(); S.dragging = false;
+    const d = e.dataTransfer.getData('text/plain'); if (d.startsWith('out:') && !(drop && drop.contains(e.target))) saveWatch(S.watch.filter(x => x !== d.slice(4))); };
+}
+
+render();
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+</script>
+</body>
+</html>

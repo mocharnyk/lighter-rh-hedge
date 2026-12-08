@@ -1,0 +1,18 @@
+[project]
+name = "lighter-hedge"
+version = "0.1.0"
+description = "Lighter RH <-> Core spread scanner, position tracker and Telegram alerts"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "httpx>=0.27",
+    "websockets>=13",
+    "orjson>=3.9",
+    "uvloop>=0.19; sys_platform != 'win32'",
+    # official Lighter SDK (bundled Go signer), pinned to a reviewed commit
+    "lighter-sdk @ git+https://github.com/elliottech/lighter-python.git@d30dc2296d27f1584faeb22a590486aded1f03b1",
+]
+
+[tool.uv]
+package = false
