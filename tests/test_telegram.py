@@ -28,7 +28,7 @@ async def main():
 
     await bot.handle(msg(-500, 222, "/notify_here"))          # stranger can't redirect alerts
     assert bot.chat_id == "111" and not out
-    await bot.handle(msg(-500, 111, "/notify_here@LighterFarmBot"))
+    await bot.handle(msg(-500, 111, "/notify_here@ExampleBot"))
     assert bot.chat_id == "-500" and out[-1][1] == "-500"
     await bot.handle(msg(-500, 222, "/live"))                  # partner in the alert group controls too
     assert cmds[-1] == "/live" and out[-1] == ("reply:/live", "-500")

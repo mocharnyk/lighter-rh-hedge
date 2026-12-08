@@ -1,12 +1,12 @@
 """Paper backtest of auto-trader entry/exit rules on stored spread history (mid spread, constant cost).
-Run on the server: python -m tests.backtest_auto  (reads data/lighter.db, prints a table)."""
+Run: python -m tests.backtest_auto  (reads data/lighter.db, prints a table)."""
 import bisect
 import sqlite3
 import sys
 
 from app.odds import reversion_odds
 
-DB = sys.argv[1] if len(sys.argv) > 1 else "/home/lighter/app/data/lighter.db"
+DB = sys.argv[1] if len(sys.argv) > 1 else "data/lighter.db"
 # round-trip cost per symbol (bps, $2k, books + fees), from the live scanner
 COST = {"AAPL": 2.0, "NVDA": 3.0, "AMD": 5.0, "TSLA": 3.0, "META": 4.9, "PLTR": 4.5, "MU": 6.3, "MSFT": 3.5,
         "GOOGL": 3.0, "AMZN": 3.0, "BTC": 2.5, "ETH": 3.0}
