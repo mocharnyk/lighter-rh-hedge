@@ -132,6 +132,7 @@ class AutoTrader:
         self.scanner_fn, self.pairs_fn, self.accounts_fn, self.hedger_fn = scanner_fn, pairs_fn, accounts_fn, hedger_fn
         self.blocked = ""            # why new entries are paused
         self.in_zone: dict[str, int] = {}
+        self.zone_side: dict[str, str] = {}             # the side in_zone was counted for
         self.exit_runs: dict[str, int] = {}
         self.closed_at: dict[str, float] = {}
         self.odds_cache: dict[str, tuple] = {}
@@ -289,8 +290,47 @@ class AutoTrader:
         one chunk there, no adds)."""
         if have and r is not None and r.get("depth_usd", 0) < c.get("thin_depth_usd", 0):
             return 0.0
-        left = self.max_usd(c, r.get("sym") if r else None) - have
-        return min(self.chunk(c, r.get("sym") if r else None), left) if left >= 50 else 0.0
+        sym = r.get("sym") if r else None
+        left = self.max_usd(c, sym) - have
+        if left < 50:
+            return 0.0
+        size = self.chunk(c, sym)
+        bs = c.get("book_sizing") or {}
+        if bs and r is not None:
+            by_book = self.book_chunk(c, r, min(left, bs.get("max_order_usd") or left))
+            if by_book:
+                size = max(size, by_book)
+        return min(size, left)
+
+    def book_chunk(self, c: dict, r: dict, hi: float) -> float | None:
+        """book_sizing: the largest piece (in step_usd steps, up to hi) at which this cycle, valued on the books
+        right now at that size, still passes the bot's own entry filters — the expected result at least the
+        market's min_expected_bps and the round trip no dearer than max_cost_bps. None when it cannot be
+        valued (outside the entry zone, no history or no price)."""
+        sym = r.get("sym")
+        if not sym or r.get("adv_bps") is None or r.get("pct") is None or r["pct"] < c["entry_pct"]:
+            return None
+        m_co = self.core.mid(sym)
+        if not m_co:
+            return None
+        floor_bps, max_cost = self.min_expected(c, sym), c["max_cost_bps"]
+
+        def ok(size: float) -> bool:
+            e, x = engine.round_trip_edges(self.rh, self.core, sym, r["direction"], size / m_co, m_co)
+            if e is None:
+                return False
+            rt = (e + x) * 1e4
+            return rt + r["adv_bps"] >= floor_bps and -rt <= max_cost
+
+        step = (c.get("book_sizing") or {}).get("step_usd") or 250
+        lo, top = 0, int(hi // step)          # a bigger fill only costs more, so the answer is a threshold
+        while lo < top:
+            mid = (lo + top + 1) // 2
+            if ok(mid * step):
+                lo = mid
+            else:
+                top = mid - 1
+        return lo * step
 
     def _save(self) -> None:
         self.store.set("auto_positions", json.dumps(self.positions))
@@ -408,7 +448,7 @@ class AutoTrader:
                 await self._manage(self.positions[sym], now, c)
         for sym in self.universe():
             r = rows.get(sym)
-            if not r or not r.get("boosted") or sym in real or sym in self.pending or sym in self.gone_runs \
+            if not r or not (r.get("boosted") or r.get("any_side")) or sym in real or sym in self.pending or sym in self.gone_runs \
                     or sym in self.mk.active:
                 self.in_zone[sym] = 0
                 continue
@@ -475,7 +515,8 @@ class AutoTrader:
     async def odds(self, r: dict, c: dict, now: float):
         """Share of similar past moments (current regime only) after which the spread came back by
         cost + profit within odds_hours. Cached per market for a minute."""
-        hit = self.odds_cache.get(r["sym"])
+        key = (r["sym"], r["direction"])
+        hit = self.odds_cache.get(key)
         if hit and now - hit[0] < 60:
             return hit[1]
         ts, s = self.store.window(r["sym"], 7 * 24)
@@ -488,7 +529,7 @@ class AutoTrader:
         o = await asyncio.to_thread(reversion_odds, ts, [v * 1e4 for v in s], d, r["spread_bps"], need,
                                     int(hours * 3600))
         p = (o or {}).get("p")
-        self.odds_cache[r["sym"]] = (now, p)
+        self.odds_cache[key] = (now, p)
         return p
 
     def stale_feed(self, sym: str, now: float, c: dict) -> str:
@@ -508,6 +549,8 @@ class AutoTrader:
             p = await self.odds(r, c, now)
             r["odds"] = p
             ok = p is not None and p >= c["min_odds"]
+        if self.zone_side.get(sym) != r["direction"]:   # the side changed (hourly boost): confirm it from scratch
+            self.zone_side[sym], self.in_zone[sym] = r["direction"], 0
         self.in_zone[sym] = self.in_zone.get(sym, 0) + 1 if ok else 0
         if self.in_zone[sym] < c["confirm_runs"]:
             return
@@ -1213,7 +1256,7 @@ class AutoTrader:
         chunk = self.next_chunk(c, sum(x["usd"] for x in p["chunks"]) if p else 0.0, r)
         if sym in real:
             out.update(state="skip", why="ваша ручна позиція — бот не чіпає")
-        elif not r or not r.get("boosted"):
+        elif not r or not (r.get("boosted") or r.get("any_side")):
             out.update(state="skip", why="немає даних або не бустований")
         elif sym in self.pending:
             out.update(state="busy", why="ордер виконується…")

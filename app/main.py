@@ -579,7 +579,8 @@ async def api_scanner(size: float = Query(None, gt=0, le=1e7), window: float = Q
         "size": size,
         "window": window,
         "boost_rule_updated": CONFIG["boost_rule_updated"],
-        "boost": {CLASS_LABEL[k]: DIR_LABEL[v] for k, v in CONFIG["boost_direction"].items()},
+        "boost": {"щогодини": "за фандингом (шорт там, де ставка вища)"} if engine.hourly_boost()
+        else {CLASS_LABEL[k]: DIR_LABEL[v] for k, v in CONFIG["boost_direction"].items()},
         "feeds": feeds_age(),
         "ts": time.time(),
     }

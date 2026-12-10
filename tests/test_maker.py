@@ -10,7 +10,7 @@ from app.rh_orders import RhOrders
 from app.settings import CONFIG
 from app.store import Store
 
-CONFIG["auto"].update({"exit_hold_sec": 0, "stop_hold_sec": 0, "jolt_bps": 0, "min_hold_min": 0,
+CONFIG["auto"].update({"entries_paused_until": "", "exit_hold_sec": 0, "stop_hold_sec": 0, "jolt_bps": 0, "min_hold_min": 0,
                        "exit_cushion_per_1k": 0, "live_chunk_usd": 300, "live_max_usd": 300, "chunk_usd": 300,
                        "max_usd": 300, "exclude_symbols": [], "thin_depth_usd": 0,
                        "maker_exit_on": True, "maker_exit_symbols": ["CRWV"], "maker_exit_wait_sec": 20,

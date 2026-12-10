@@ -4,6 +4,7 @@ Spread s = (RH mid − Core mid) / Core mid.
 Direction short_rh = sell on RH, buy on Core (profits when s falls); long_rh is the mirror.
 d = +1 for short_rh, −1 for long_rh, so "good for entry" always means d·s is high.
 """
+import datetime as dt
 import statistics
 import time
 
@@ -20,6 +21,24 @@ def _d(direction: str) -> int:
 def _fees(rh, core, sym) -> float:
     cfg = CONFIG["taker_fee_pct"]
     return rh.taker_fee(sym) + core.taker_fee(sym) + (cfg["rh"] + cfg["core"]) / 100
+
+
+def hourly_boost(now: float | None = None) -> bool:
+    """From config "boost_hourly_from" (ISO) the hedge boost has no weekly side: each market's is set per hour."""
+    iso = CONFIG.get("boost_hourly_from")
+    if not iso:
+        return False
+    return (time.time() if now is None else now) >= dt.datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+
+def boost_side(rh, core, sym: str, now: float | None = None) -> str | None:
+    """The side that gets the 2.5x now. Hourly rule (docs, from 11.12.2026): the one that closes the funding gap
+    at the end of the hour — short the venue with the higher rate. Here by the running estimate of this hour's
+    rates, so it can still change before the hour ends. None: rates equal (the docs do not say which side)."""
+    if not hourly_boost(now):
+        return boost_direction(sym)
+    gap = rh.funding_pct_hour(sym) - core.funding_pct_hour(sym)
+    return None if abs(gap) < 1e-9 else "short_rh" if gap > 0 else "long_rh"
 
 
 def round_trip_edges(rh, core, sym: str, direction: str, qty: float, ref: float):
@@ -83,7 +102,7 @@ def scanner(rh, core, store, symbols, size_usd: float, window_h: float) -> list[
             continue
         s_now = (m_rh - m_co) / m_co
         cls = asset_class(sym)
-        boosted = boost_direction(sym)
+        boosted = boost_side(rh, core, sym)
         qty = size_usd / m_co
         # entry/exit zones: one model for the chart, the scanner and the alerts (config "zones")
         _, hist = store.window(sym, ZONES["window_hours"])
@@ -139,6 +158,8 @@ def scanner(rh, core, store, symbols, size_usd: float, window_h: float) -> list[
             "cls": cls,
             "cls_label": CLASS_LABEL[cls],
             "boosted": boosted is not None,
+            # hourly rule, equal rates: no known side, so the cheaper one may be traded (config boost_equal_any)
+            "any_side": boosted is None and hourly_boost() and bool(CONFIG.get("boost_equal_any")),
             "dir_label": DIR_LABEL[ev["direction"]],
             "signal": signal,
             "spread_bps": s_now * 1e4,
@@ -228,7 +249,7 @@ def pairs(rh, core) -> list[dict]:
             "status": status,
             "direction": direction,
             "dir_label": DIR_LABEL[direction],
-            "boost_ok": boost_direction(sym) == direction,
+            "boost_ok": None if (side := boost_side(rh, core, sym)) is None else side == direction,
             "rh": pr, "core": pc,
             "skew_pct": skew * 100,
             "skew_usd": abs(abs(qr) - abs(qc)) * (mark_co or mark_rh or 0),

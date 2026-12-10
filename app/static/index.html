@@ -885,7 +885,7 @@ function pagePos(){
   const cards = pos.pairs.map(p => `<div class="grid2">
     <div class="card"><div class="card-head"><h2>${esc(p.sym)} <span class="sub">${esc(p.cls_label)}</span>
       ${p.opened ? `<span class="badge" title="з першого входу">⏱ ${heldFor(p.opened)} у позиції</span>` : ''}</h2>
-      <div><span class="badge ${ST[p.status]||'err'}">${esc(p.status)}</span> ${p.boost_ok?'<span class="badge acc">2.5x</span>':'<span class="badge err">без бусту</span>'}</div></div>
+      <div><span class="badge ${ST[p.status]||'err'}">${esc(p.status)}</span> ${p.boost_ok==null?'<span class="badge" title="фандинг на RH і Core однаковий: який бік бустується, не визначено">буст ?</span>':p.boost_ok?'<span class="badge acc">2.5x</span>':'<span class="badge err">без бусту</span>'}</div></div>
       <div class="kv">
         <div><span>Напрямок</span><b>${esc(dirShort(p.dir_label))}</b></div>
         <div><span>RH</span>${leg(p.rh, p.liq_dist_rh_pct)}</div>

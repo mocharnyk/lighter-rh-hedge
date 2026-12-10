@@ -11,7 +11,7 @@ from app.feeds import Book
 from app.settings import CONFIG
 from app.store import Store
 
-CONFIG["auto"].update({"chunk_usd": 2000, "max_usd": 6000, "profit_bps": 0.25, "live_tight_open_bps": 0.5, "normal_chunk_usd": 0,   # the sizes/target these checks were written for
+CONFIG["auto"].update({"entries_paused_until": "", "chunk_usd": 2000, "max_usd": 6000, "profit_bps": 0.25, "live_tight_open_bps": 0.5, "normal_chunk_usd": 0,   # the sizes/target these checks were written for
                        "dry_rh_latency_sec": 0, "dry_core_latency_sec": 0,    # instant fills first; delays tested below
                        "exit_hold_sec": 0, "stop_hold_sec": 0, "jolt_bps": 0,   # exit holds and jolts: tested below
                        "min_hold_min": 0, "exit_cushion_per_1k": 0,

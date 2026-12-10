@@ -1,5 +1,7 @@
 {
-  "boost_rule_updated": "2026-12-04",
+  "boost_rule_updated": "2026-12-11",
+  "boost_hourly_from": "2026-12-11T00:00:00Z",
+  "boost_equal_any": true,
   "boost_direction": {
     "crypto": "short_rh",
     "commodity": "long_rh",
@@ -81,6 +83,7 @@
     "parallel_core_wait_sec": 1,
     "parallel_core_open_only": true,
     "balance_sizing": {"normal_share": 0.25, "deep_share": 0.5, "round_usd": 500},
+    "book_sizing": {"max_order_usd": 3000, "step_usd": 250},
     "live_slippage_pct": 0.15,
     "live_fill_wait_sec": 10,
     "live_max_orders_per_hour": 150,
@@ -90,7 +93,7 @@
     "liq_close_pct": 10,
     "odds_hours": 6,
     "zone_exit": false,
-    "regime_start": "2026-12-04T00:00:00Z",
+    "regime_start": "2026-12-11T00:00:00Z",
     "stop_usd": 5,
     "stop_per_usd": 1000,
     "thin_depth_usd": 20000,
@@ -141,7 +144,7 @@
   },
   "airdrop": {
     "_note": "LIT drop on Core spot: sell what lands above the start balance on LIT/USDC (market 2049); each IOC try goes at most slice_pct under the best bid, never under min_price. mode live / dry / off",
-    "mode": "live",
+    "mode": "dry",
     "asset": "LIT",
     "market_id": 2049,
     "min_qty": 1,
