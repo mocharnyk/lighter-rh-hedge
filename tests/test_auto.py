@@ -15,7 +15,8 @@ CONFIG["auto"].update({"entries_paused_until": "", "chunk_usd": 2000, "max_usd":
                        "dry_rh_latency_sec": 0, "dry_core_latency_sec": 0,    # instant fills first; delays tested below
                        "exit_hold_sec": 0, "stop_hold_sec": 0, "jolt_bps": 0,   # exit holds and jolts: tested below
                        "min_hold_min": 0, "exit_cushion_per_1k": 0,
-                       "min_expected_bps_by_symbol": {}, "stale_hours": 6, "reserve_symbols": []})
+                       "min_expected_bps_by_symbol": {}, "stale_hours": 6, "reserve_symbols": [],
+                       "hour_settle_min": 0, "day_loss_limit_usd": 0})   # tested in test_volume_rules
 
 
 class Inst:
@@ -628,5 +629,5 @@ async def flipped():
         await b._maybe_enter(r, 10_000 + i, c)
     rh.fill = orig
     assert not calls and len(b.positions["CRWV"]["chunks"]) == 1
-    assert "буст змінився" in b._watch_row("CRWV", r, set(), 10_010, c)["why"]
+    assert "буст тепер на іншому боці" in b._watch_row("CRWV", r, set(), 10_010, c)["why"]
 asyncio.run(flipped())

@@ -25,6 +25,7 @@ import json
 import logging
 import time
 from collections import deque
+from zoneinfo import ZoneInfo
 
 from . import engine
 from .engine import ZONES
@@ -71,7 +72,13 @@ DEFAULTS = {"tick_sec": 3, "chunk_usd": 1000, "max_usd": 3000, "max_positions": 
             "maker_exit_on": False, "maker_exit_symbols": [], "maker_exit_max": 1, "maker_exit_wait_sec": 20,
             "maker_exit_improve_ticks": 1, "maker_exit_max_orders": 10, "maker_exit_cooldown_sec": 120,
             # markets the bot keeps room for while it has no position there (a slot + margin for one chunk)
-            "reserve_symbols": []}
+            "reserve_symbols": [],
+            # hourly hedge boost: an hour's side is only clear once its funding rates settle, so no new entries
+            # or adds in the first hour_settle_min minutes of every hour. 0 = off
+            "hour_settle_min": 0,
+            # once the day's closed cycles (display_tz day, as in the daily summary) cost this much, no new
+            # entries until midnight; open positions are managed as usual. 0 = off
+            "day_loss_limit_usd": 0.0}
 
 MODES = ("off", "dry", "live")
 BAD_FILL = "кривий вхід: проковзування списано, решта кола в 0"
@@ -155,6 +162,9 @@ class AutoTrader:
         self.pairs_by: dict[str, dict] = {}
         self.exit_since: dict[str, tuple] = {}            # sym -> (exit reason, since when it has held)
         self.watch: list[dict] = []                       # what the bot sees per market (for the dashboard)
+        self._day_cache: tuple | None = None              # (day start, checked at, $ spent today)
+        self._day_peak: dict | None = None                # {"day", "usd"}: the day's highest cost so far (kept in kv)
+        self._day_limited = ""                            # the day the day limit stopped entries ('' = not now)
         self.spread_hist: dict[str, deque] = {}           # sym -> recent (ts, spread bps), for the jolt check
         store.db.execute("""CREATE TABLE IF NOT EXISTS auto_cycles (id INTEGER PRIMARY KEY AUTOINCREMENT,
             sym TEXT, direction TEXT, mode TEXT, opened INTEGER, closed INTEGER, max_usd REAL, chunks INTEGER,
@@ -434,6 +444,7 @@ class AutoTrader:
         if worst and worst["pct"] < c["acct_block_pct"]:
             self.blocked = (f"рахунок {worst['label']}: до ліквідації ~{worst['pct']:.0f}% спільного руху "
                             f"(< {c['acct_block_pct']:g}%) — поповни {worst['label']}")
+        await self._day_limit(now, c)
         for sym in set(self.universe()) | set(self.positions):
             self._note_spread(sym, now, c)
         dt_h = c["tick_sec"] / 3600
@@ -457,6 +468,51 @@ class AutoTrader:
         self.watch = sorted((self._watch_row(s, rows.get(s), real, now, c) for s in self.universe()),
                             key=lambda w: (order[w["state"]], -(w["expected_bps"] if w["expected_bps"] is not None else -1e9)))
         self._save()
+
+    def day_spent(self, now: float) -> float:
+        """$ today's closed cycles cost (both venues, fees and funding in): the "витрати" of the daily summary,
+        today = since midnight in display_tz. 0 when the day is in plus. Read at most every 30 s."""
+        tz = ZoneInfo(CONFIG.get("display_tz") or "Europe/Rome")
+        t0 = dt.datetime.fromtimestamp(now, tz).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        hit = self._day_cache
+        if hit and hit[0] == t0 and 0 <= now - hit[1] < 30:
+            return hit[2]
+        try:
+            pnl = self.store.db.execute("SELECT COALESCE(SUM(pnl_usd), 0) FROM cycles WHERE closed >= ?",
+                                        (int(t0 * 1000),)).fetchone()[0]
+        except Exception:          # no journal table (tests, a fresh database)
+            pnl = 0.0
+        spent = max(0.0, -(pnl or 0.0))
+        self._day_cache = (t0, now, spent)
+        return spent
+
+    async def _day_limit(self, now: float, c: dict) -> None:
+        """day_loss_limit_usd: once today's costs reach it, no new entries until midnight (told once a day).
+        The day's highest cost counts: a later win does not reopen entries, raising the limit does."""
+        lim = c.get("day_loss_limit_usd") or 0
+        day = dt.datetime.fromtimestamp(now, ZoneInfo(CONFIG.get("display_tz") or "Europe/Rome")).date().isoformat()
+        if self._day_peak is None:
+            self._day_peak = json.loads(self.store.get("auto_day_peak", "{}") or "{}")
+        if self._day_peak.get("day") != day:
+            self._day_peak = {"day": day, "usd": 0.0}
+        spent = self.day_spent(now) if lim else 0.0
+        if spent > self._day_peak["usd"] + 1e-9:
+            self._day_peak["usd"] = round(spent, 4)
+            self.store.set("auto_day_peak", json.dumps(self._day_peak))
+        top = self._day_peak["usd"]
+        if lim and top >= lim:
+            self.blocked = self.blocked or (f"денний ліміт витрат ${lim:g} вичерпано (сьогодні до ${top:.2f}) — "
+                                            f"нові входи після 00:00")
+            self._day_limited = day
+            if self.store.get("auto_day_limit_told", "") != day:
+                self.store.set("auto_day_limit_told", day)
+                await self.bot.send(f"⛔ 🤖 Денний ліміт витрат ${lim:g} вичерпано: сьогодні ${top:.2f}. "
+                                    f"Нових входів до 00:00 немає, відкриті позиції бот веде як завжди.")
+        elif self._day_limited:
+            why = ("Новий день: денний ліміт витрат скинуто" if self._day_limited != day
+                   else f"Денний ліміт витрат тепер ${lim:g}" if lim else "Денний ліміт витрат вимкнено")
+            self._day_limited = ""
+            await self.bot.send(f"▶️ 🤖 {why}, входи знову йдуть.")
 
     def _note_spread(self, sym: str, now: float, c: dict) -> None:
         try:
@@ -486,12 +542,24 @@ class AutoTrader:
         """This week's earnings-boost markets plus the configured extras."""
         return sorted(self.boosted_week() | set(cfg().get("extra_symbols", [])))
 
-    def no_entry(self, r: dict, c: dict) -> str:
-        """Why the bot never enters this market ('' if it may): excluded by hand, or a thin book (the spread
-        there can jump 100-200 bps and stay; history: 37% of ANTHROPIC entries went 50+ bps against)."""
+    @staticmethod
+    def settling(now: float, c: dict) -> str:
+        """hour_settle_min: in the first minutes of an hour its funding rates (so the boosted side) still move."""
+        settle = c.get("hour_settle_min") or 0
+        if settle and engine.hourly_boost(now) and now % 3600 < settle * 60:
+            return f"перші {settle:g} хв години: ставки фандингу ще не встоялись, бік бусту невідомий"
+        return ""
+
+    def no_entry(self, r: dict, c: dict, now: float | None = None) -> str:
+        """Why the bot does not enter this market now ('' if it may): a pause, the first minutes of an hour
+        (the hourly boost side is not settled yet), excluded by hand, or a thin book (the spread there can jump
+        100-200 bps and stay; history: 37% of ANTHROPIC entries went 50+ bps against)."""
+        now = time.time() if now is None else now
         until = regime_start(c, "entries_paused_until")   # e.g. the first hours after a weekly direction flip
-        if until and time.time() < until:
+        if until and now < until:
             return "пауза входів до " + dt.datetime.fromtimestamp(until).strftime("%d.%m %H:%M")
+        if self.settling(now, c):
+            return self.settling(now, c)
         if r["sym"] in c.get("exclude_symbols", []):
             return "виключено: спред стрибає на 100+ bps і не завжди повертається"
         if r.get("depth_usd", 0) < max(self.chunk(c, r["sym"]), c.get("thin_depth_usd", 0)):
@@ -504,9 +572,9 @@ class AutoTrader:
         SKHY, COIN ~0.5-1.4 bps a hedge, QQQ/NVDA/AMD/XAG ~0-0.5), so each may have its own; else the default."""
         return (c.get("min_expected_bps_by_symbol") or {}).get(sym, c["min_expected_bps"])
 
-    def _entry_ok(self, r: dict, c: dict) -> bool:
+    def _entry_ok(self, r: dict, c: dict, now: float | None = None) -> bool:
         prem = ((getattr(self.boosts, "premium", {}) or {}).get(r["sym"]) or {}).get("pct")
-        return (not self.no_entry(r, c) and r.get("pct") is not None and r["pct"] >= c["entry_pct"]
+        return (not self.no_entry(r, c, now) and r.get("pct") is not None and r["pct"] >= c["entry_pct"]
                 and r.get("now_rt_bps") is not None and -r["now_rt_bps"] <= c["max_cost_bps"]
                 and r.get("expected_bps") is not None and r["expected_bps"] >= self.min_expected(c, r["sym"])
                 and r.get("depth_usd", 0) >= self.chunk(c, r["sym"])
@@ -544,7 +612,7 @@ class AutoTrader:
 
     async def _maybe_enter(self, r: dict, now: float, c: dict) -> None:
         sym = r["sym"]
-        ok = self._entry_ok(r, c) and self.jolt(sym, c) is None
+        ok = self._entry_ok(r, c, now) and self.jolt(sym, c) is None
         if ok and c["min_odds"]:
             p = await self.odds(r, c, now)
             r["odds"] = p
@@ -1256,21 +1324,26 @@ class AutoTrader:
         chunk = self.next_chunk(c, sum(x["usd"] for x in p["chunks"]) if p else 0.0, r)
         if sym in real:
             out.update(state="skip", why="ваша ручна позиція — бот не чіпає")
-        elif not r or not (r.get("boosted") or r.get("any_side")):
-            out.update(state="skip", why="немає даних або не бустований")
+        elif not r:
+            out.update(state="skip", why="немає даних")
+        elif not (r.get("boosted") or r.get("any_side")):
+            out.update(state="skip", why=("ставки фандингу на RH і Core однакові — цієї години бусту немає"
+                                          if engine.hourly_boost(now) else "не бустований") + (", лише вихід" if p else ""))
         elif sym in self.pending:
             out.update(state="busy", why="ордер виконується…")
         elif sym in self.mk.active:
             out.update(state="busy", why=f"🧪 лімітний вихід на RH @ {self.mk.active[sym]['price']:g}…")
         elif p and r and p["direction"] != r["direction"]:
-            out.update(state="in", why=f"стара позиція ({DIR_LABEL[p['direction']]}) — буст змінився, лише вихід, без доборів")
+            out.update(state="in", why=f"стара позиція ({DIR_LABEL[p['direction']]}) — буст тепер на іншому боці, лише вихід, без доборів")
+        elif p and self.settling(now, c):
+            out.update(state="in", why="у позиції; " + self.settling(now, c) + " — без доборів")
         elif p and not chunk:
             out.update(state="in", why="у позиції, повний розмір" if (r or {}).get("depth_usd", 0) >= c["thin_depth_usd"]
                        else "у позиції, тонкий стакан — без доборів")
         elif self.jolt(sym, c) is not None:
             out.update(state="wait", why=f"ринок смикається ({self.jolt(sym, c):.0f} bps за хв)")
-        elif not p and self.no_entry(r, c):
-            out.update(state="skip", why=self.no_entry(r, c))
+        elif not p and self.no_entry(r, c, now):
+            out.update(state="skip", why=self.no_entry(r, c, now))
         elif r.get("pct") is None or r["pct"] < c["entry_pct"]:
             out.update(why="спред ще не в зоні входу" + (f" ({r['pct'] * 100:.0f}% < {c['entry_pct'] * 100:.0f}%)"
                                                           if r.get("pct") is not None else ""))
@@ -1316,7 +1389,7 @@ class AutoTrader:
         return {"mode": self.mode, "cfg": c, "open": open_, "cycles": self.cycles(30), "stats": self.stats(),
                 "stats_live": self.stats("live"), "avg_hold_min": self.avg_hold_min(self.mode if self.mode != "off" else "live"), "stats_dry": self.stats("dry"), "watch": self.watch,
                 "universe": self.universe(), "boosted": sorted(self.boosted_week()),
-                "blocked": self.blocked, "bot_notional": self.bot_notional(), "acct_risk": self.acct_risk, "acct_cut": self.acct_cut,
+                "blocked": self.blocked, "day_spent_usd": self.day_spent(time.time()), "bot_notional": self.bot_notional(), "acct_risk": self.acct_risk, "acct_cut": self.acct_cut,
                 "miss_count": self.miss_count, "maker": self.mk.snapshot(),
                 "chunk_usd": self.chunk(c), "normal_chunk_usd": self.chunk(c, ""), "max_usd": self.max_usd(c), "balance_cap": self.balance_cap(c),
                 "deep_max_usd": self.max_usd(c, (c.get("deep_symbols") or [None])[0]),

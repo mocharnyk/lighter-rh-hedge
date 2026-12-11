@@ -34,7 +34,7 @@ def hourly_boost(now: float | None = None) -> bool:
 def boost_side(rh, core, sym: str, now: float | None = None) -> str | None:
     """The side that gets the 2.5x now. Hourly rule (docs, from 11.12.2026): the one that closes the funding gap
     at the end of the hour — short the venue with the higher rate. Here by the running estimate of this hour's
-    rates, so it can still change before the hour ends. None: rates equal (the docs do not say which side)."""
+    rates, so it can still change before the hour ends. None: rates equal — the docs (11.12) give no boost then."""
     if not hourly_boost(now):
         return boost_direction(sym)
     gap = rh.funding_pct_hour(sym) - core.funding_pct_hour(sym)
@@ -158,7 +158,7 @@ def scanner(rh, core, store, symbols, size_usd: float, window_h: float) -> list[
             "cls": cls,
             "cls_label": CLASS_LABEL[cls],
             "boosted": boosted is not None,
-            # hourly rule, equal rates: no known side, so the cheaper one may be traded (config boost_equal_any)
+            # hourly rule, equal rates: no boost that hour (docs, 11.12); boost_equal_any still lets the cheaper side trade
             "any_side": boosted is None and hourly_boost() and bool(CONFIG.get("boost_equal_any")),
             "dir_label": DIR_LABEL[ev["direction"]],
             "signal": signal,

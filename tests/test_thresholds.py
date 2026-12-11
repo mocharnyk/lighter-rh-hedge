@@ -16,7 +16,8 @@ assert AutoTrader.min_expected({"min_expected_bps": -0.35}, "QQQ") == -0.35   # 
 
 a = SimpleNamespace(mode="live", boosts=None, min_expected=AutoTrader.min_expected)
 a.chunk = lambda c, sym=None: AutoTrader.chunk(a, c, sym)
-a.no_entry = lambda r, c: AutoTrader.no_entry(a, r, c)
+a.settling = AutoTrader.settling
+a.no_entry = lambda r, c, now=None: AutoTrader.no_entry(a, r, c, now)
 row = lambda sym, exp: {"sym": sym, "pct": 0.9, "now_rt_bps": -2.0, "expected_bps": exp, "depth_usd": 1e6}
 ok = lambda sym, exp: AutoTrader._entry_ok(a, row(sym, exp), c)
 assert ok("QQQ", -0.45) and not ok("QQQ", -0.55)                         # low-slip market: down to -0.5

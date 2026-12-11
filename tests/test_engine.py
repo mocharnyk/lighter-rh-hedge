@@ -32,10 +32,20 @@ def pos(sign, qty, entry, liq):
 # Exit now: buy RH at ask 100.6, sell Core at bid 100.4 → −$2. If closed now: +$8.
 rh = FakeInst("RH", 100.5, 100.6, [pos(-1, 10, 101, 150)], 100.55)
 core = FakeInst("Core", 100.4, 100.5, [pos(1, 10, 100, 60)], 100.45)
+from app.settings import CONFIG, boost_direction  # noqa: E402
+hourly_from = CONFIG.get("boost_hourly_from")
+CONFIG["boost_hourly_from"] = ""                                   # the weekly rule (before 11.12.2026)
 p = engine.pairs(rh, core)[0]
-from app.settings import boost_direction
 assert p["status"] == "хедж" and p["direction"] == "short_rh", p
 assert p["boost_ok"] == (boost_direction("AAPL") == "short_rh"), p   # follows the weekly config, whichever way it points
+CONFIG["boost_hourly_from"] = "2026-12-11T00:00:00Z"               # the hourly rule: the funding gap decides
+assert engine.pairs(rh, core)[0]["boost_ok"] is None               # equal rates: no boost this hour
+rh.funding_pct_hour = lambda sym: 0.001                             # RH pays more: shorting RH closes the gap
+assert engine.pairs(rh, core)[0]["boost_ok"] is True
+rh.funding_pct_hour = lambda sym: -0.001
+assert engine.pairs(rh, core)[0]["boost_ok"] is False
+rh.funding_pct_hour = lambda sym: 0.0
+CONFIG["boost_hourly_from"] = hourly_from
 assert abs(p["locked_usd"] - 10) < 1e-9, p["locked_usd"]
 assert abs(p["exit_now_usd"] + 2) < 1e-9, p["exit_now_usd"]
 assert abs(p["if_closed_usd"] - 8) < 1e-9

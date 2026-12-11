@@ -70,8 +70,14 @@ class Boosts:
             self.earnings_ts = time.time()
             log.info("earnings: %s", ", ".join(f"{s} {v['date']}" for s, v in sorted(found.items())) or "none")
 
+    def premium_symbols(self) -> list[str]:
+        """Markets whose Premium share is tracked: the boosts table's, plus the auto trader's other markets
+        (crypto), so its min_premium_pct filter has a number there too instead of letting every entry pass."""
+        extra = [s for s in (CONFIG.get("auto") or {}).get("extra_symbols", []) if s not in self.symbols]
+        return self.symbols + extra
+
     async def refresh_premium(self) -> None:
-        for sym in self.symbols:
+        for sym in self.premium_symbols():
             m = self.rh.markets.get(sym)
             if not m:
                 continue
