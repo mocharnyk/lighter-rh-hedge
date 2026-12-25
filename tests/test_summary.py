@@ -49,3 +49,28 @@ assert line == "🔻 Закрив AAPL $2,000 · результат <b>−$0.12<
 assert not main.bot_cycle("AAPL")                 # no auto trader in this test: nothing is the bot's
 assert main.trading_only() is True                # config.json: trades and safety alerts only
 print("ok telegram lines")
+
+# points come from RH volume now (Lighter stopped live points on 25.12.2026)
+from app.points import Points  # noqa: E402
+main.points = Points(type("RH", (), {"account_index": 1})(), main.store, "0xabc")
+main.store.db.execute("INSERT INTO fills (inst, trade_id, sym, ts, side, price, size, usd, fee_usd, taker) "
+                      "VALUES ('rh', 1, 'X', ?, 'buy', 1, 1, 100000, 0, 1)", (int(time.time() * 1000) - 500,))
+main.store.db.commit()
+text = main.summary_text("")
+assert "live" not in text and "поінти ≈ +3.6–5.0" in text and "дроп ≈ +3.6–5.0" in text, text
+
+# the streak warning is sent once per points week
+import asyncio  # noqa: E402
+sent = []
+
+
+async def fake_send(t, **kw):
+    sent.append(t)
+main.bot = type("Bot", (), {"send": staticmethod(fake_send)})()
+main.points.streak_risk = lambda: {"ends": 123, "hours_left": 20.0, "volume_usd": 30_000, "need_usd": 50_000,
+                                   "next_boost": 1.25, "next_boost_full": 1.40}
+for _ in range(3):
+    asyncio.run(main.tell_streak_risk())
+assert len(sent) == 1 and "$30,000" in sent[0] and "×1.25 замість ×1.40" in sent[0], sent
+main.points = None
+print("ok points in the summary")

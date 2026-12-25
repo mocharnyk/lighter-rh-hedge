@@ -1,15 +1,17 @@
 """RH points via the Read Only Token, split into live and weekly (main) points.
 
 Two kinds of points:
-  live   — credited right after each trade, small;
+  live   — credited right after each trade, small; Lighter stopped them on 25.12.2026 (config live_until);
   weekly — the main points, dropped once a week (Friday afternoon; 06.11 it came 14:16 UTC) for the previous Fri–Thu
-           week; in practice ~15–20× that week's live points.
+           week.
 What Lighter returns (authenticated):
   /leaderboard?type=all     → our entry = everything so far (live + weekly)
   /leaderboard?type=weekly  → our entry = the last weekly drop
   /referral/points          → user_total_points (all weekly drops), user_last_week_points
-So live total = all − weekly total. Until a week's drop arrives, its weekly points are forecast
-as live × ratio, where the ratio is calibrated from past drops (config range until there are any).
+So live total = all − weekly total. Until a week's drop arrives, its weekly points are forecast as
+RH volume × rate × streak boost: the rate (points per $1k of RH volume) is the range of the last drops with
+their own streak boost taken out (config range until there are any).
+Streak boost (docs, 25.12.2026): each Fri–Thu week with enough volume in a row raises next week's multiplier.
 Raw responses are kept (never the token) so the parser can follow format changes.
 """
 import asyncio
@@ -24,6 +26,7 @@ from .settings import CONFIG, RH_READ_TOKEN
 log = logging.getLogger("points")
 
 POLL_SEC = 5 * 60
+WEEK = 7 * 86400
 AFTER_TRADE_SEC = 90   # live points land shortly after a fill: take an extra snapshot then
 
 
@@ -32,6 +35,31 @@ def _num(v):
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+TIER_USD = (2_000, 10_000, 50_000, 500_000)   # weekly volume that qualifies for T1..T4
+STREAK = {   # effective tier -> multiplier at n = 1..8+ (None: not reachable with one tier up per week)
+    1: (1.05, 1.10, 1.15, 1.20, 1.22, 1.24, 1.26, 1.30),
+    2: (None, 1.15, 1.25, 1.35, 1.38, 1.41, 1.44, 1.50),
+    3: (None, None, 1.40, 1.60, 1.64, 1.68, 1.72, 1.80),
+    4: (None, None, None, 2.00, 2.10, 2.20, 2.30, 2.50),
+}
+
+
+def streak_after(volumes: list[float], max_tier: int = 3) -> dict:
+    """Streak state after these consecutive weekly volumes: weeks in a row (n), tier and the boost it gives
+    to the NEXT week's points. T4 needs a fee-paying account, so a Standard one stops at max_tier 3."""
+    n = tier = missed = 0
+    for v in volumes:
+        q = min(sum(v >= t for t in TIER_USD), max_tier)
+        if q:
+            tier = max(tier - 1, min(q, tier + 1))
+            n, missed = n + 1, 0
+        else:   # a missed week: back to T1 and one step down; two in a row lose the streak
+            missed += 1
+            n = 0 if missed > 1 else max(n - 1, 0)
+            tier = 1 if n else 0
+    return {"n": n, "tier": tier, "boost": (STREAK[tier][min(n, 8) - 1] or 1.0) if n else 1.0}
 
 
 class Points:
@@ -237,23 +265,80 @@ class Points:
         a, b = self._live_at(t0), self._live_at(t1)
         return None if a is None or b is None else max(b - a, 0.0)
 
-    def ratio(self) -> dict:
-        """Weekly points per live point: from past complete weeks, else the configured range."""
+    # --- weekly forecast: RH volume × rate × streak boost -------------------
+
+    @staticmethod
+    def _week_ts(week_start: str) -> int:
+        return int(dt.datetime.fromisoformat(week_start).replace(tzinfo=dt.timezone.utc).timestamp())
+
+    def live_until(self) -> int:
+        """Unix time from which there are no live points any more."""
+        return self._week_ts(CONFIG.get("points", {}).get("live_until", "2026-12-26"))
+
+    def rh_volume(self, t0: int, t1: int) -> float:
+        try:   # fills belong to the journal; it may not exist (tests, first start)
+            row = self.store.db.execute("SELECT SUM(usd) FROM fills WHERE inst = 'rh' AND ts >= ? AND ts < ?",
+                                        (int(t0) * 1000, int(t1) * 1000)).fetchone()
+        except Exception:
+            return 0.0
+        return row[0] or 0.0
+
+    def _streak_volumes(self, before: int) -> list[float]:
+        """RH volume of every points week from the streak's first one up to the week starting at `before`."""
+        s = self._week_ts(CONFIG.get("points", {}).get("streak_start", "2026-12-25"))
+        out = []
+        while s < before:
+            out.append(self.rh_volume(s, s + WEEK))
+            s += WEEK
+        return out
+
+    def boost(self, week_ts: int) -> float:
+        """Streak multiplier applied to the points of the week starting at week_ts."""
+        return streak_after(self._streak_volumes(week_ts))["boost"]
+
+    def streak(self) -> dict:
+        """The streak now, what this week's volume makes of it, and what is still missing."""
+        start, _ = week_bounds()
+        s = self._week_ts(start.isoformat())
+        past, vol = self._streak_volumes(s), self.rh_volume(s, s + WEEK)
+        now = streak_after(past)
+        need = TIER_USD[min(now["tier"], 2)]   # one tier up from now, at most T3 (the best a Standard account gets)
+        return {"n": now["n"], "tier": now["tier"], "boost": now["boost"], "volume_usd": vol, "need_usd": need,
+                "ok": vol >= need, "ends": s + WEEK, "next_boost": streak_after(past + [vol])["boost"],
+                "next_boost_full": streak_after(past + [max(vol, need)])["boost"]}
+
+    def streak_risk(self, now: float | None = None):
+        """streak() when the week is about to end with too little volume, else None. Lighter does not count
+        Standard-to-Standard trades and we cannot see which ones were, hence the margin over the threshold."""
         cfg = CONFIG.get("points", {})
-        lo, hi = cfg.get("weekly_ratio_low", 15), cfg.get("weekly_ratio_high", 20)
-        first = self.first_ts()
+        st = self.streak()
+        left = st["ends"] - (now or time.time())
+        if 0 < left <= cfg.get("streak_warn_hours", 36) * 3600 and \
+                st["volume_usd"] < st["need_usd"] * cfg.get("streak_warn_margin", 2):
+            return {**st, "hours_left": left / 3600}
+        return None
+
+    def rate(self) -> dict:
+        """Weekly points per $1 of RH volume before the streak boost: range of the last drops."""
+        cfg = CONFIG.get("points", {})
         samples = []
-        for week_start, drop in self.store.db.execute("SELECT week_start, points FROM point_drops").fetchall():
-            s = int(dt.datetime.fromisoformat(week_start).replace(tzinfo=dt.timezone.utc).timestamp())
-            if not self.known_from(s):
-                continue   # live points of that week were not fully tracked
-            live = self.live_between(s, s + 7 * 86400)
-            if live and live > 0:
-                samples.append(drop / live)
+        for week_start, drop in self.store.db.execute(
+                "SELECT week_start, points FROM point_drops ORDER BY week_start DESC LIMIT ?",
+                (cfg.get("rate_weeks", 5),)).fetchall():
+            s = self._week_ts(week_start)
+            vol = self.rh_volume(s, s + WEEK)
+            if vol >= TIER_USD[1]:   # a nearly idle week says nothing about the rate
+                samples.append(drop / vol / self.boost(s))
         if samples:
-            mid = sum(samples) / len(samples)
-            return {"low": min(samples), "high": max(samples), "mid": mid, "calibrated": True, "weeks": len(samples)}
+            return {"low": min(samples), "high": max(samples), "mid": sum(samples) / len(samples),
+                    "calibrated": True, "weeks": len(samples)}
+        lo, hi = cfg.get("per_1k_low", 0.036) / 1000, cfg.get("per_1k_high", 0.05) / 1000
         return {"low": lo, "high": hi, "mid": (lo + hi) / 2, "calibrated": False, "weeks": 0}
+
+    def estimate(self, usd: float, week_ts: int, r: dict | None = None) -> dict:
+        """Weekly points that `usd` of RH volume should bring in the week starting at week_ts."""
+        r, b = r or self.rate(), self.boost(week_ts)
+        return {"low": usd * r["low"] * b, "high": usd * r["high"] * b, "boost": b}
 
     def latest(self):
         row = self.store.db.execute("""SELECT ts, total, weekly, weekly_total, live_total FROM points
@@ -276,11 +361,11 @@ class Points:
         by.setdefault(this_start.isoformat(), {"week_start": this_start.isoformat(), "week_end": this_end.isoformat(),
                                                "cycles": 0, "pnl_usd": 0.0, "volume_usd": 0.0})
         drops = dict(self.store.db.execute("SELECT week_start, points FROM point_drops").fetchall())
-        first, r = self.first_ts(), self.ratio()
+        r = self.rate()
         out = []
         for key, w in sorted(by.items(), reverse=True):
             s = int(dt.datetime.fromisoformat(key).replace(tzinfo=dt.timezone.utc).timestamp())
-            live = self.live_between(s, min(s + 7 * 86400, int(time.time())))
+            live = None if s >= self.live_until() else self.live_between(s, min(s + WEEK, int(time.time())))
             cost = -w["pnl_usd"]
             drop = drops.get(key)
             w.update({"live_points": live, "live_partial": not self.known_from(s), "drop_points": drop,
@@ -289,28 +374,43 @@ class Points:
                 pts = (live or 0) + drop
                 w["points"], w["cost_per_point"] = pts, (cost / pts if pts > 0 else None)
                 w["forecast"] = None
-            elif live:
-                lo, hi = live * (1 + r["low"]), live * (1 + r["high"])
+            elif (vol := self.rh_volume(s, s + WEEK)) > 0:
+                e = self.estimate(vol, s, r)
+                lo, hi = (live or 0) + e["low"], (live or 0) + e["high"]
                 w["points"] = None
-                w["forecast"] = {"weekly_low": live * r["low"], "weekly_high": live * r["high"],
-                                 "cpp_low": cost / hi if hi else None, "cpp_high": cost / lo if lo else None}
+                w["forecast"] = {"weekly_low": e["low"], "weekly_high": e["high"], "boost": e["boost"],
+                                 "cpp_low": max(cost, 0) / hi, "cpp_high": max(cost, 0) / lo}
                 w["cost_per_point"] = None
             else:
                 w["points"] = w["cost_per_point"] = w["forecast"] = None
             out.append(w)
         return out
 
-    def cycle_points(self, c: dict, first=None, mid=None) -> dict:
-        """Live points a cycle earned and its estimated full value (live + forecast weekly share).
-        A list of cycles passes first_ts() and ratio()["mid"] once instead of per cycle."""
-        first = self.first_ts() if first is None else first
-        if not first or c["opened"] // 1000 < first:
+    def cycle_ctx(self) -> dict:
+        """What cycle_points needs, read once per list of cycles: points per $ of RH volume, week by week
+        (the actual drop where it came, else the forecast's middle)."""
+        r, drops, per_usd = self.rate(), dict(self.store.db.execute("SELECT week_start, points FROM point_drops")), {}
+
+        def week_rate(ts: int) -> float:
+            start, _ = week_bounds(dt.datetime.fromtimestamp(ts, dt.timezone.utc).date())
+            key = start.isoformat()
+            if key not in per_usd:
+                s = self._week_ts(key)
+                vol = self.rh_volume(s, s + WEEK)
+                per_usd[key] = drops[key] / vol if key in drops and vol else r["mid"] * self.boost(s)
+            return per_usd[key]
+        return {"first": self.first_ts(), "week_rate": week_rate}
+
+    def cycle_points(self, c: dict, ctx: dict | None = None) -> dict:
+        """Live points a cycle earned and its estimated full value (live + its share of the week's drop)."""
+        ctx = ctx or self.cycle_ctx()
+        t0, t1 = c["opened"] // 1000, c["closed"] // 1000
+        if not ctx["first"] or t0 < ctx["first"]:
             return {"live_points": None, "est_points": None, "est_cost_per_point": None}
         # live points arrive shortly after the fills: look a little past the close
-        live = self.live_between(c["opened"] // 1000 - 60, c["closed"] // 1000 + AFTER_TRADE_SEC + 60)
-        mid = self.ratio()["mid"] if mid is None else mid
-        est = live * (1 + mid) if live else None
-        return {"live_points": live, "est_points": est,
+        live = None if t0 >= self.live_until() else self.live_between(t0 - 60, t1 + AFTER_TRADE_SEC + 60)
+        est = (live or 0) + (c.get("volume_usd") or 0) / 2 * ctx["week_rate"](t1)   # half the volume is the RH leg
+        return {"live_points": live, "est_points": est or None,
                 "est_cost_per_point": (-c["pnl_usd"] / est) if est else None}
 
     def next_drop(self) -> str:

@@ -4,6 +4,8 @@ Fills come from the public account_all stream (our side of every trade, incl. th
 A cycle on a market starts when either leg leaves flat and ends when both are flat again; its
 result is the cash flow of all fills in between (sells − buys − fees) on both venues.
 Fee fields are in millionths of notional (280 → 0.028%).
+The taker fee an account pays is read from its newest taker fill. When that rate changes (the account's fee
+tier was switched), the change waits in fee_changes until main tells it in Telegram.
 """
 import json
 import logging
@@ -33,6 +35,8 @@ class Journal:
         self.open: dict[str, dict] = json.loads(store.get("journal_open", "{}") or "{}")
         self.taker_fee: dict[str, float] = {}   # inst key -> last observed taker fee rate (fraction)
         self.fee_ts: dict[str, int] = {}        # inst key -> time (ms) of the source of that rate
+        # {"inst", "old", "new"}: rate changes seen in fills and not told in Telegram yet (kept over a restart)
+        self.fee_changes: list[dict] = json.loads(store.get("fee_changes", "[]") or "[]")
         for inst in (rh, core):   # price the scanner with what this account really pays
             rate = self.observed_taker_fee(inst.key)
             if rate is not None:
@@ -48,7 +52,7 @@ class Journal:
 
     def on_trades(self, inst, trades: dict) -> None:
         me = inst.account_index
-        rows = []
+        rows, changed = [], False
         for lst in trades.values():
             for t in lst or []:
                 if t.get("ask_account_id") == me:
@@ -60,14 +64,28 @@ class Journal:
                 usd = float(t.get("usd_amount") or 0)
                 rate = float(t.get("taker_fee" if taker else "maker_fee") or 0) * FEE_SCALE
                 if taker and int(t["timestamp"]) > self.fee_ts.get(inst.key, 0):   # snapshots replay old fills
+                    old = inst.taker_fee_override
                     self.fee_ts[inst.key] = int(t["timestamp"])
                     self.taker_fee[inst.key] = rate
                     inst.taker_fee_override = rate
+                    if old is not None and abs(rate - old) > 1e-9:   # the account's fee tier was switched
+                        log.warning("taker fee on %s: %.4g%% -> %.4g%%", inst.key, old * 100, rate * 100)
+                        self.fee_changes.append({"inst": inst.key, "old": old, "new": rate})
+                        changed = True
                 rows.append((inst.key, int(t["trade_id"]), t.get("market_symbol"), int(t["timestamp"]),
                              side, float(t["price"]), float(t["size"]), usd, usd * rate, int(taker)))
         if rows:
             self.db.executemany("INSERT OR IGNORE INTO fills VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
             self.db.commit()
+        if changed:
+            self.store.set("fee_changes", json.dumps(self.fee_changes))
+
+    def pop_fee_changes(self) -> list[dict]:
+        """Taker fee changes not told yet, oldest first; they count as told from here on."""
+        out, self.fee_changes = self.fee_changes, []
+        if out:
+            self.store.set("fee_changes", "[]")
+        return out
 
     def fills_between(self, t0_ms: int, t1_ms: int) -> list[dict]:
         rows = self.db.execute("""SELECT inst, ts, sym, side, price, size, usd, fee_usd, taker FROM fills

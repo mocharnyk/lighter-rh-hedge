@@ -40,6 +40,8 @@ nxt = lambda cfg, have, r: AutoTrader.next_chunk(a, cfg, have, r)
 assert nxt(c, 0, row()) == 2000                          # the whole cheap level in one order, not 4 × $500
 assert nxt(c, 0, row(adv_bps=10.0)) == 2000              # more edge, but past the wall the round trip is over 6 bps
 assert nxt(c, 0, row(adv_bps=1.5)) == 500                # at $2000 expected −0.5 < −0.35: back to the base piece
+e = {**c, "min_expected_bps": -1.0, "min_expected_bps_equal": -0.5}
+assert nxt(e, 0, row(adv_bps=1.2)) == 2000 and nxt(e, 0, row(adv_bps=1.2, any_side=True)) == 500   # no boost: stricter
 assert nxt(c, 4000, row()) == 1000                       # never past max_usd
 assert nxt(c, 0, row(pct=0.5)) == 500                    # outside the entry zone: the usual piece
 assert nxt(c, 0, row(adv_bps=None)) == 500               # no history: the usual piece

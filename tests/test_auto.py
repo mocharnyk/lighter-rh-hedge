@@ -471,21 +471,23 @@ async def live():
     lf.append({"inst": "rh", "ts": ms(t + 1103.5), "sym": "CRWV", "side": "buy", "price": 100.0, "size": 3.0, "usd": 300.0, "fee_usd": 0})
     await e.tick(t + 1104)
     assert "CRWV" in e.positions
-    acct = [{"label": "RH", "move_to_liq_pct": 18.0, "age_sec": 1}, {"label": "Core", "move_to_liq_pct": 40.0, "age_sec": 1}]
+    guard_cfg = cfg()          # the levels come from the config, so a new threshold there does not break this check
+    between = (guard_cfg["acct_close_pct"] + guard_cfg["acct_block_pct"]) / 2   # entries pause, nothing is closed yet
+    acct = [{"label": "RH", "move_to_liq_pct": between, "age_sec": 1}, {"label": "Core", "move_to_liq_pct": 40.0, "age_sec": 1}]
     e.accounts_fn = lambda: acct
     n_orders = len(e.signer.orders)
     await e.tick(t + 1110)
     assert "рахунок RH" in e.blocked and "Входи на паузі: RH" in sent[-1] and len(e.signer.orders) == n_orders   # pause only
     await e.tick(t + 1111)
     assert sent[-1].count("Входи на паузі") == 1 and "Входи на паузі" not in sent[-2]   # said once, not every tick
-    acct[0]["move_to_liq_pct"] = 10.0
+    acct[0]["move_to_liq_pct"] = guard_cfg["acct_close_pct"] - 2.0
     await e.tick(t + 1113)
     o = e.signer.orders[-1]
     assert e.acct_cut and o["reduce_only"] and "CRWV" in e.pending and "Захист рахунку" in sent[-1], sent[-1]
     pos["q"] = 0.0
     await e.tick(t + 1116)
     assert not e.positions and e.cycles()[0]["reason"] == "захист рахунку"
-    acct[0]["move_to_liq_pct"] = 16.0
+    acct[0]["move_to_liq_pct"] = guard_cfg["acct_resume_pct"] + 1.0
     await e.tick(t + 1120)
     assert not e.acct_cut and "знову з запасом" in sent[-1]
     e.accounts_fn = lambda: []

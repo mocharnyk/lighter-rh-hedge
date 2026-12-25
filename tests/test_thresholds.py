@@ -13,6 +13,12 @@ c = {"min_expected_bps": -0.35, "min_expected_bps_by_symbol": {"QQQ": -0.5, "MU"
 assert AutoTrader.min_expected(c, "QQQ") == -0.5 and AutoTrader.min_expected(c, "MU") == 0
 assert AutoTrader.min_expected(c, "AAPL") == -0.35                       # not listed: the default
 assert AutoTrader.min_expected({"min_expected_bps": -0.35}, "QQQ") == -0.35   # no per-market table at all
+# equal funding rates (no boost that hour): a stricter threshold, never looser than the market's own
+e = {"min_expected_bps": -1.0, "min_expected_bps_equal": -0.5, "min_expected_bps_by_symbol": {"SPY": -0.35, "MU": 0}}
+flat, boost = {"any_side": True, "boosted": False}, {"any_side": False, "boosted": True}
+assert [AutoTrader.min_expected(e, s, flat) for s in ("NVDA", "SPY", "MU")] == [-0.5, -0.35, 0]
+assert [AutoTrader.min_expected(e, s, boost) for s in ("NVDA", "SPY", "MU")] == [-1.0, -0.35, 0]
+assert AutoTrader.min_expected({"min_expected_bps": -1.0}, "NVDA", flat) == -1.0      # key not set: one threshold
 
 a = SimpleNamespace(mode="live", boosts=None, min_expected=AutoTrader.min_expected)
 a.chunk = lambda c, sym=None: AutoTrader.chunk(a, c, sym)
@@ -23,6 +29,12 @@ ok = lambda sym, exp: AutoTrader._entry_ok(a, row(sym, exp), c)
 assert ok("QQQ", -0.45) and not ok("QQQ", -0.55)                         # low-slip market: down to -0.5
 assert not ok("AAPL", -0.45) and ok("AAPL", -0.30)                       # the rest: -0.35 as before
 assert not ok("MU", -0.10) and ok("MU", 0.0)                             # slippery market: needs 0 or better
+
+real_c = c
+c = {**c, **e}
+hit = lambda exp, kind: AutoTrader._entry_ok(a, {**row("NVDA", exp), **kind}, c)
+assert hit(-0.8, boost) and not hit(-0.8, flat) and hit(-0.4, flat)       # the entry check itself uses it
+c = real_c
 
 # a position past stale_hours may leave at a small minus; before that only at the target
 s = {"exit_min_usd": 0.0, "profit_bps": 0.0, "stale_hours": 12, "stale_loss_per_1k": 0.25}

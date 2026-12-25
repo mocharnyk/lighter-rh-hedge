@@ -998,7 +998,7 @@ function pageAuto(){
   // 6. rules, folded
   const rules = `<details class="help card"><summary>Правила бота</summary><ul class="auto-rules">
     <li><b>Ринки:</b> ${esc((a.universe || []).join(', ') || '—')}. Де у вас ручна позиція — бот не чіпає.</li>
-    <li><b>Вхід:</b> спред у найкращих ${Math.round((1 - (c.entry_pct ?? 0.65)) * 100)}% останньої години, коло коштує ≤ ${c.max_cost_bps} bps і обіцяє ≥ ${sb2(c.min_expected_bps)} bps${ownMin ? ` (свій поріг там, де хедж на Core прослизає менше чи більше: ${byMk(c.min_expected_bps_by_symbol)} bps)` : ''}, стакан тримає всю позицію (коло ≤ 1 bps). Сигнал має протриматись ${c.confirm_runs} перевірки. Лише бік із бустом цієї години; коли ставки фандингу на RH і Core однакові, бусту немає — ${c.boost_equal_any ? 'тоді бот бере дешевший бік' : 'тоді бот не входить'}.${c.hour_settle_min ? ` У перші ${c.hour_settle_min} хв кожної години ні входів, ні доборів: ставки ще не встоялись.` : ''}</li>
+    <li><b>Вхід:</b> спред у найкращих ${Math.round((1 - (c.entry_pct ?? 0.65)) * 100)}% останньої години, коло коштує ≤ ${c.max_cost_bps} bps і обіцяє ≥ ${sb2(c.min_expected_bps)} bps${ownMin ? ` (свій поріг там, де хедж на Core прослизає менше чи більше: ${byMk(c.min_expected_bps_by_symbol)} bps)` : ''}, стакан тримає всю позицію (коло ≤ 1 bps). Сигнал має протриматись ${c.confirm_runs} перевірки. Лише бік із бустом цієї години; коли ставки фандингу на RH і Core однакові, бусту немає — ${c.boost_equal_any ? `тоді бот бере дешевший бік${c.min_expected_bps_equal != null ? `, але лише коли коло обіцяє ≥ ${sb2(c.min_expected_bps_equal)} bps` : ''}` : 'тоді бот не входить'}.${c.hour_settle_min ? ` У перші ${c.hour_settle_min} хв кожної години ні входів, ні доборів: ставки ще не встоялись.` : ''}</li>
     <li><b>Розмір:</b> шматки по ${a.normal_chunk_usd != null && a.normal_chunk_usd !== a.chunk_usd ? `${leg(a.normal_chunk_usd)} (глибокі ринки ${leg(a.chunk_usd)})` : leg(a.chunk_usd)} до ${leg(a.max_usd)} на ногу${(c.deep_symbols || []).length ? ` (${esc(c.deep_symbols.join(', '))} — до ${leg(a.deep_max_usd ?? c.deep_max_usd)})` : ''}${a.balance_cap && c.balance_sizing ? ` · від балансу: менший акаунт × ${c.leverage}x × ${c.max_margin_pct}% = ${leg(a.balance_cap)} на всі позиції, звичайний ринок ${Math.round(c.balance_sizing.normal_share * 100)}%, глибокий ${Math.round(c.balance_sizing.deep_share * 100)}% (стеля ${leg(c.live_max_usd)} / ${leg(c.deep_max_usd)})` : ''}, до ${c.max_positions} позицій (на тонкому стакані < $${Math.round((c.thin_depth_usd||0)/1000)}k — один шматок, без доборів); маржа бота + ваших ≤ ${c.max_margin_pct}% кожного акаунта (плече ${c.leverage}x).</li>
     <li><b>Вихід у плюс:</b> коли повне коло ≥ +${c.profit_bps} bps від розміру і тримається ${c.exit_hold_sec} с; якщо коло вище цілі на $${c.exit_cushion_per_1k} на $1k ноги і більше — виходить одразу. Середній холд останніх ${c.avg_hold_n} кіл тримається ≥ ${c.min_hold_min} хв (зараз ${a.avg_hold_min == null ? '—' : Math.round(a.avg_hold_min) + ' хв'}): поки так, швидкий плюс закривається одразу; інакше в перші ${c.min_hold_min} хв — лише при колі ≥ +$${(+(c.early_exit_usd || 0)).toFixed(2)}. Після ${c.stale_hours} г у позиції — вже з колом ≥ −$${c.stale_loss_per_1k} на кожну $1k ноги (на $500 — −$${(c.stale_loss_per_1k / 2).toFixed(3)}), щоб звільнити місце.</li>
 ${c.day_loss_limit_usd ? `    <li><b>Денний ліміт:</b> коли закриті кола за день (з 00:00) коштують $${c.day_loss_limit_usd}, нових входів до півночі немає; відкриті позиції бот веде як завжди. Сьогодні: $${(+(a.day_spent_usd || 0)).toFixed(2)}.</li>
@@ -1078,8 +1078,9 @@ function pageStats(){
   const cost = v => v == null ? '—' : (v > 0 ? '−' : v < 0 ? '+' : '') + '$' + Math.abs(v).toFixed(2);   // cost > 0 is money spent
   const costTone = v => v == null ? '' : v > 0 ? 'neg' : 'pos';
   const d2 = s => new Date(s + 'T00:00:00Z').toLocaleDateString('uk-UA', {day:'2-digit', month:'2-digit', timeZone:'UTC'});
-  const R = st.ratio || {low: 15, high: 20, calibrated: false};
-  const ratioTxt = R.calibrated ? `×${R.low.toFixed(1)}–${R.high.toFixed(1)}` : `×${R.low}–${R.high}`;
+  const R = st.rate || {low: 0.000036, high: 0.00005, calibrated: false}, K = st.streak || {n: 0, boost: 1};
+  const rateTxt = `${(R.low * 1000).toFixed(3)}–${(R.high * 1000).toFixed(3)} поінта на $1k обсягу RH`;
+  const streakTxt = `серія ${K.n} тиж., буст ×${K.boost.toFixed(2)}` + (K.next_boost_full ? ` → наступний ×${(K.ok ? K.next_boost : K.next_boost_full).toFixed(2)}${K.ok ? '' : ` від ${money(K.need_usd)} на RH`}` : '');
   const nextDrop = st.next_drop ? new Date(st.next_drop).toLocaleString('uk-UA', {weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '—';
   const today = new Date().toISOString().slice(0, 10);
   const day = st.days.find(d => d.day === today) || {day: today, trades: 0, volume_usd: 0, cost_usd: 0, fees_usd: 0, per10k_usd: null, live_points: null};
@@ -1089,12 +1090,12 @@ function pageStats(){
   // the five tiles follow the selected period
   let tiles;
   if (view === 'day') {
-    const est = day.live_points ? [day.live_points * (1 + R.low), day.live_points * (1 + R.high)] : null;
+    const est = day.volume_usd ? [day.volume_usd / 2 * R.low * K.boost, day.volume_usd / 2 * R.high * K.boost] : null;
     tiles = [kpi('Обсяг сьогодні', money(day.volume_usd), `${day.trades} угод`),
       kpi('Витрати сьогодні', cost(day.cost_usd), `комісії $${(day.fees_usd || 0).toFixed(2)}`, costTone(day.cost_usd)),
       kpi('На $10k обсягу', cost(day.per10k_usd), 'витрати на кожні $10k', costTone(day.per10k_usd)),
-      kpi('⚡ Лайв-поінти сьогодні', pts(day.live_points), est ? `≈ ${rng(est[0], est[1], pts)} разом з тижневими` : 'основні — у тижневому дропі'),
-      kpi('≈ Ціна 1 поінта', est && day.cost_usd > 0 ? rng(day.cost_usd / est[1], day.cost_usd / est[0], ppp) : '—', `прогноз ${ratioTxt}`, 'warn-t')];
+      kpi('≈ Поінти сьогодні', est ? rng(est[0], est[1], pts) : '—', 'прийдуть у тижневому дропі', 'warn-t'),
+      kpi('≈ Ціна 1 поінта', est && day.cost_usd > 0 ? rng(day.cost_usd / est[1], day.cost_usd / est[0], ppp) : '—', 'прогноз за обсягом', 'warn-t')];
   } else if (view === 'week') {
     const fc = wk.forecast;
     tiles = [kpi('Обсяг тижня', money(wk.volume_usd), `${d2(wk.week_start || today)}–${d2(wk.week_end || today)} · ${wk.trades || 0} угод`),
@@ -1102,9 +1103,9 @@ function pageStats(){
       kpi('На $10k обсягу', cost(wk.per10k_usd), 'витрати на кожні $10k', costTone(wk.per10k_usd)),
       kpi('Поінти тижня', wk.drop_points != null ? pts((wk.live_points || 0) + wk.drop_points)
           : fc ? '≈ ' + rng((wk.live_points || 0) + fc.weekly_low, (wk.live_points || 0) + fc.weekly_high, pts) : pts(wk.live_points),
-          `⚡ ${pts(wk.live_points)} лайв · 🎁 ${wk.drop_points != null ? pts(wk.drop_points) : 'дроп ' + nextDrop}`),
+          `🎁 ${wk.drop_points != null ? pts(wk.drop_points) : 'дроп ' + nextDrop} · ${streakTxt}`),
       kpi('Ціна 1 поінта', wk.cost_per_point != null ? ppp(wk.cost_per_point) : fc ? '≈ ' + rng(fc.cpp_low, fc.cpp_high, ppp) : '—',
-          wk.cost_per_point != null ? 'факт' : `прогноз ${ratioTxt} до дропу`, wk.cost_per_point != null ? '' : 'warn-t')];
+          wk.cost_per_point != null ? 'факт' : 'прогноз за обсягом до дропу', wk.cost_per_point != null ? '' : 'warn-t')];
   } else {
     tiles = [kpi('Обсяг', money(t.volume_usd), `${t.trades} угод`),
       kpi('Витрати', cost(t.cost_usd), `комісії $${(t.fees_usd || 0).toFixed(2)}`, costTone(t.cost_usd)),
@@ -1146,7 +1147,7 @@ function pageStats(){
     ${!st.points_enabled ? `<div class="card small muted">Поінти: ${esc(st.points_error || 'немає токена')}</div>` : ''}
     ${view === 'all' ? allTables : `<div class="card flush">${view === 'day' ? (st.days.length ? dayTable : '<div class="empty">Ще немає даних</div>') : weekTable}</div>`}
     <div class="sub">Витрати — з ваших реальних угод і комісій, за кола, закриті в цей день чи тиждень${openN ? ` · відкрито кіл зараз: ${openN}` : ''}.
-      Основні поінти приходять дропом у пт ~12:30 UTC (наступний: ${nextDrop}); до дропу «≈» — прогноз: лайв ${ratioTxt}${R.calibrated ? '' : ', уточниться після першого дропу'}.</div>`;
+      Поінти приходять дропом у пт після обіду (наступний: ${nextDrop}); до дропу «≈» — прогноз: ${rateTxt}${R.calibrated ? ` (останні ${R.weeks} дропів)` : ', уточниться після першого дропу'} × буст серії. Лайв-поінти Lighter скасував з 25.12.2026.</div>`;
 }
 
 // ---- shareable PnL-style card (canvas → PNG) ----

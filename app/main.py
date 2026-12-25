@@ -19,7 +19,7 @@ from .boosts import Boosts, week_bounds
 from .funding import Funding
 from .journal import Journal
 from .picker import Picker
-from .autotrader import AutoTrader
+from .autotrader import AutoTrader, cfg as auto_cfg
 from .guard import LiqGuard
 from .leverage import Leverage
 from .rh_orders import RhOrders
@@ -203,10 +203,64 @@ def manual_cycle_line(c: dict) -> str:
             f"результат <b>{usd(c['pnl_usd'])}</b> (вручну)")
 
 
+def fee_text(inst_key: str, old: float, new: float, stops_entries: bool) -> str:
+    """An account started, changed or stopped paying a taker fee (its fee tier was switched).
+    stops_entries: the fees alone make a round trip dearer than the auto trader accepts."""
+    name = "RH" if inst_key == "rh" else "Core"
+    pct = lambda v: f"{v * 100:.4g}%"
+    if new <= 0:
+        return (f"🟩 <b>КОМІСІЯ · {name}</b>\nБіржа її більше не бере (було {pct(old)}). "
+                f"Бот знову рахує входи без неї.")
+    leg = auto_cfg()["live_max_usd"]
+    lines = [f"🟥 <b>КОМІСІЯ · {name}</b>",
+             (f"Біржа почала брати {pct(new)} з кожної угоди" if old <= 0 else
+              f"Біржа тепер бере {pct(new)} з кожної угоди (було {pct(old)})")
+             + f": це ${2 * new * leg:,.2f} на кожне коло по ${leg:,.0f}.",
+             f"Бот уже рахує з нею {'і нових пар не відкриватиме' if stops_entries else '(нових пар буде менше)'}. "
+             f"Відкриті пари триматиме довше: у результат закриття тепер входить комісія."]
+    if inst_key == "rh" and abs(new - 0.0005) < 1e-9:   # as Lighter's Trading Fees page said on 18.12.2026
+        lines.append("Ймовірна причина: з цього гаманця відкривали перпи в Robinhood Wallet, там тариф 0.05%. "
+                     "Повернути: сайт Lighter → Portfolio → значок Custom. На звичайний тариф пускає через "
+                     "24 години після останнього перемикання, а кожне відкриття перпів у Robinhood Wallet "
+                     "вмикає 0.05% знову.")
+    else:
+        lines.append("Перевір тариф рахунку: сайт Lighter → Portfolio.")
+    lines.append(f"Коли повернеш тариф, надішли <code>/fees {inst_key} 0</code>, "
+                 f"інакше бот і далі рахуватиме з комісією.")
+    return "\n".join(lines)
+
+
+async def tell_fee_changes() -> None:
+    """One Telegram message per change of the taker fee an account pays, seen in its own fills."""
+    for ch in journal.pop_fee_changes():
+        # a round trip pays each venue's taker fee twice; above max_cost_bps no market passes the entry check
+        both = ch["new"] + ((core if ch["inst"] == "rh" else rh).taker_fee_override or 0)
+        await bot.send(fee_text(ch["inst"], ch["old"], ch["new"], 2 * both * 1e4 > auto_cfg()["max_cost_bps"]))
+
+
+def streak_text(st: dict) -> str:
+    """The points week is about to end with too little RH volume for the streak boost."""
+    lost = (f"Якщо не добрати, буст наступного тижня буде ×{st['next_boost']:.2f} замість ×{st['next_boost_full']:.2f}."
+            if st["next_boost"] < st["next_boost_full"] else
+            "Обсяг уже достатній, але угоди між двома Standard-акаунтами Lighter не рахує, тож запас малий.")
+    return (f"🟧 <b>СЕРІЯ ПОІНТІВ</b>\nДо кінця тижня {st['hours_left']:.0f} год, а обсяг на RH лише "
+            f"${st['volume_usd']:,.0f}. Для серії треба від ${st['need_usd']:,.0f}, краще із запасом.\n{lost}")
+
+
+async def tell_streak_risk() -> None:
+    """Once per points week, when its last hours come and the volume is still low."""
+    st = points.streak_risk() if points else None
+    if st and store.get("streak_warned") != str(st["ends"]):
+        await bot.send(streak_text(st))
+        store.set("streak_warned", str(st["ends"]))
+
+
 async def alert_loop() -> None:
     await asyncio.sleep(60)  # let books and accounts load first
     while True:
         try:
+            await tell_fee_changes()
+            await tell_streak_risk()
             # entry alerts are the only use of the rows: without them the 12 h scanner is skipped
             # (~0.1 s on the trading event loop every 10 s)
             rows = scanner_cached(CONFIG["default_size_usd"], ALERT_WINDOW_H) if CONFIG["alerts"].get("entry") else []
@@ -335,24 +389,25 @@ def summary_lines(period: str | None = None, now: float | None = None) -> list[s
         vol, pnl = agg(t0, now + 1)
         line = f"<b>Сьогодні:</b> об'єм {_vol(vol)} · {_cost(pnl)}"
         try:
-            lp = points.live_between(int(t0), int(now)) if points and points.known_from(int(t0)) else None
-        except Exception:
-            lp = None
-        out.append(line + (f" · live поінти +{lp:.2f}" if lp is not None else ""))
+            day_vol = points.rh_volume(int(t0), int(now) + 1) if points else 0
+            est = points.estimate(day_vol, int(ts(this_s))) if day_vol else None
+        except Exception as e:
+            log.warning("summary day points: %s", e)
+            est = None
+        out.append(line + (f" · поінти ≈ +{est['low']:.1f}–{est['high']:.1f}" if est else ""))
     if period in (None, "week"):
         for label, s_, e_ in (("Цей тиждень", this_s, this_e), ("Минулий тиждень", last_s, last_e)):
             vol, pnl = agg(ts(s_), ts(s_) + 7 * 86400)
             line = f"<b>{label}</b> ({s_:%d}–{e_:%d.%m}): об'єм {_vol(vol)} · {_cost(pnl)}"
             w = weeks.get(s_.isoformat()) or {}
-            live = w.get("live_points")
+            fc = w.get("forecast")
+            guess = f"≈ +{fc['weekly_low']:.1f}–{fc['weekly_high']:.1f}" if fc else ""
             if w.get("drop_points") is not None:
                 line += f" · нараховано поінтів {w['points']:.2f}"
             elif label == "Цей тиждень":
-                fc = w.get("forecast")
-                line += (f" · live +{live:.2f}" if live is not None else "") + \
-                        (f" · дроп ≈ +{fc['weekly_low']:.1f}–{fc['weekly_high']:.1f}" if fc else "")
+                line += (f" · дроп {guess}" if fc else "") + (f" · буст серії ×{fc['boost']:.2f}" if fc and fc["boost"] > 1 else "")
             else:
-                line += " · дроп ще не прийшов" + (f" (live +{live:.2f})" if live is not None else "")
+                line += " · дроп ще не прийшов" + (f" ({guess})" if fc else "")
             out.append(line)
     if period in (None, "all"):
         vol, pnl = agg(0, now + 1)
@@ -523,7 +578,6 @@ async def lifespan(_app):
     journal.funding_fn = funding.between
     app.state.funding = funding
     asyncio.create_task(funding.run())
-    from .autotrader import cfg as auto_cfg
     # the bot's markets plus whatever is open on either account (not every listed market: txs are rate-limited)
     leverage = Leverage(auto_cfg, lambda: (set(auto.universe()) | {p["sym"] for p in engine.pairs(rh, core)}) & set(symbols),
                         [(rh, lambda: rh_orders.signer), (core, lambda: hedger.signer if hedger else None)])
@@ -618,7 +672,8 @@ async def api_points(raw: bool = False):
     if not points:
         return {"enabled": False}
     out = {"enabled": points.enabled, "error": points.error, "latest": points.latest(),
-           "next_drop": points.next_drop(), "tracking_since": points.first_ts(), "ratio": points.ratio(),
+           "next_drop": points.next_drop(), "tracking_since": points.first_ts(), "rate": points.rate(),
+           "streak": points.streak(),
            "weeks": points.weeks(journal.cycles(10_000))}
     if raw:
         out["raw"] = points.latest_raw()
@@ -638,11 +693,6 @@ def heavy_cached(key: str, fn, ttl: float = 10.0):
     out = fn()
     _heavy[key] = (time.time(), out)
     return out
-
-
-def _points_ctx():
-    """first_ts() and the weekly ratio, once per list of cycles (cycle_points would redo them per cycle)."""
-    return (points.first_ts(), points.ratio()["mid"]) if points else (None, None)
 
 
 @app.get("/api/stats")
@@ -665,7 +715,8 @@ def _stats_body() -> dict:
     for d in days.values():
         s = int(dt.datetime.fromisoformat(d["day"]).replace(tzinfo=dt.timezone.utc).timestamp())
         d["per10k_usd"] = d["cost_usd"] / d["volume_usd"] * 1e4 if d["volume_usd"] else None
-        d["live_points"] = points.live_between(s, min(s + 86400, int(time.time()))) if points and points.known_from(s) else None
+        d["live_points"] = points.live_between(s, min(s + 86400, int(time.time()))) \
+            if points and points.known_from(s) and s < points.live_until() else None
     weeks = points.weeks(cycles) if points else []
     trades_by_week: dict[str, int] = {}
     for c in cycles:
@@ -702,7 +753,8 @@ def _stats_body() -> dict:
                                   "weekly_low": pending["weekly_low"], "weekly_high": pending["weekly_high"],
                                   "cpp_low": pending["cpp_low"], "cpp_high": pending["cpp_high"]}
     return {"days": sorted(days.values(), key=lambda d: d["day"], reverse=True), "weeks": weeks, "total": total,
-            "next_drop": points.next_drop() if points else None, "ratio": points.ratio() if points else None,
+            "next_drop": points.next_drop() if points else None, "rate": points.rate() if points else None,
+            "streak": points.streak() if points else None,
             "points_enabled": bool(points and points.enabled), "points_error": points.error if points else None}
 
 
@@ -713,9 +765,9 @@ async def api_day(day: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
     s = int(dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp()) * 1000
     e = s + 86_400_000
     cycles = [c for c in journal.cycles(10_000) if s <= c["closed"] < e]
-    first, mid = _points_ctx()
+    ctx = points.cycle_ctx() if points else None
     for c in cycles:
-        c.update(points.cycle_points(c, first, mid) if points else {})
+        c.update(points.cycle_points(c, ctx) if points else {})
     return {"day": day, "cycles": cycles, "fills": journal.fills_between(s, e)}
 
 
@@ -723,9 +775,9 @@ async def api_day(day: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
 async def api_journal():
     def build():
         cycles = journal.cycles()
-        first, mid = _points_ctx()
+        ctx = points.cycle_ctx() if points else None
         for c in cycles:   # live points the cycle earned + its estimated full value (only once tracking had started)
-            c.update(points.cycle_points(c, first, mid) if points else {})
+            c.update(points.cycle_points(c, ctx) if points else {})
         return {"cycles": cycles, "summary": journal.summary()}
     return {**heavy_cached("journal", build), "open": journal.open_cycles(),
             "fees": {"rh": rh.taker_fee_override, "core": core.taker_fee_override}}

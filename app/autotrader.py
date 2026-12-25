@@ -323,7 +323,7 @@ class AutoTrader:
         m_co = self.core.mid(sym)
         if not m_co:
             return None
-        floor_bps, max_cost = self.min_expected(c, sym), c["max_cost_bps"]
+        floor_bps, max_cost = self.min_expected(c, sym, r), c["max_cost_bps"]
 
         def ok(size: float) -> bool:
             e, x = engine.round_trip_edges(self.rh, self.core, sym, r["direction"], size / m_co, m_co)
@@ -567,16 +567,20 @@ class AutoTrader:
         return ""
 
     @staticmethod
-    def min_expected(c: dict, sym: str) -> float:
+    def min_expected(c: dict, sym: str, r: dict | None = None) -> float:
         """Entry threshold for one market. The Core hedge slips very differently by market (since 20.11: MU,
-        SKHY, COIN ~0.5-1.4 bps a hedge, QQQ/NVDA/AMD/XAG ~0-0.5), so each may have its own; else the default."""
-        return (c.get("min_expected_bps_by_symbol") or {}).get(sym, c["min_expected_bps"])
+        SKHY, COIN ~0.5-1.4 bps a hedge, QQQ/NVDA/AMD/XAG ~0-0.5), so each may have its own; else the default.
+        Equal funding rates (row any_side): no 2.5x boost that hour, fewer points per $, so the entry must be
+        cheaper — at least min_expected_bps_equal, and never looser than the market's usual threshold."""
+        base = (c.get("min_expected_bps_by_symbol") or {}).get(sym, c["min_expected_bps"])
+        equal = c.get("min_expected_bps_equal")
+        return max(base, equal) if equal is not None and r and r.get("any_side") else base
 
     def _entry_ok(self, r: dict, c: dict, now: float | None = None) -> bool:
         prem = ((getattr(self.boosts, "premium", {}) or {}).get(r["sym"]) or {}).get("pct")
         return (not self.no_entry(r, c, now) and r.get("pct") is not None and r["pct"] >= c["entry_pct"]
                 and r.get("now_rt_bps") is not None and -r["now_rt_bps"] <= c["max_cost_bps"]
-                and r.get("expected_bps") is not None and r["expected_bps"] >= self.min_expected(c, r["sym"])
+                and r.get("expected_bps") is not None and r["expected_bps"] >= self.min_expected(c, r["sym"], r)
                 and r.get("depth_usd", 0) >= self.chunk(c, r["sym"])
                 and (prem is None or prem >= c["min_premium_pct"]))
 
@@ -1276,7 +1280,9 @@ class AutoTrader:
         if self.orders.count_last_hour() >= c["live_max_orders_per_hour"]:
             err = f"ліміт {c['live_max_orders_per_hour']} ордерів на годину"
         else:
-            # the Core leg goes out at the same moment (tight orders only), not after the RH fill
+            # parallel_core: the Core leg goes out at the same moment (tight orders only), not after the RH fill.
+            # Off since 17.12: over 26.11-17.12 it filled no better than RH first (0.45 vs 0.50 bps), while 143 of
+            # 774 entries missed on RH and closing their Core legs cost $15.85 more, mostly in fast markets
             core_t = asyncio.create_task(self._fire_core(act, opening, c)) \
                 if act["tight"] and c.get("parallel_core") and (opening or not c.get("parallel_core_open_only", True)) else None
             err = await self.orders.place(sym, is_buy, act["qty"], reduce_only=not opening, slip_pct=c["live_slippage_pct"],
@@ -1316,7 +1322,7 @@ class AutoTrader:
     def _watch_row(self, sym: str, r: dict | None, real: set, now: float, c: dict) -> dict:
         """One market as the bot sees it now, with the first reason it would not enter."""
         out = {"sym": sym, "boosted": sym in self.boosted_week(), "expected_bps": None, "pct": None,
-               "max_usd": None, "state": "wait", "why": "", "min_bps": self.min_expected(c, sym)}
+               "max_usd": None, "state": "wait", "why": "", "min_bps": self.min_expected(c, sym, r)}
         if r:
             out.update({k: r.get(k) for k in ("expected_bps", "pct", "max_usd", "now_rt_bps", "dir_label")})
         prem = ((getattr(self.boosts, "premium", {}) or {}).get(sym) or {}).get("pct")
@@ -1334,7 +1340,9 @@ class AutoTrader:
         elif sym in self.mk.active:
             out.update(state="busy", why=f"🧪 лімітний вихід на RH @ {self.mk.active[sym]['price']:g}…")
         elif p and r and p["direction"] != r["direction"]:
-            out.update(state="in", why=f"стара позиція ({DIR_LABEL[p['direction']]}) — буст тепер на іншому боці, лише вихід, без доборів")
+            out.update(state="in", why=f"стара позиція ({DIR_LABEL[p['direction']]}) — "
+                       + ("цієї години дешевший інший бік" if r.get("any_side") else "буст тепер на іншому боці")
+                       + ", лише вихід, без доборів")
         elif p and self.settling(now, c):
             out.update(state="in", why="у позиції; " + self.settling(now, c) + " — без доборів")
         elif p and not chunk:
@@ -1349,8 +1357,8 @@ class AutoTrader:
                                                           if r.get("pct") is not None else ""))
         elif r.get("now_rt_bps") is None or -r["now_rt_bps"] > c["max_cost_bps"]:
             out.update(why=f"коло дороге: {-(r.get('now_rt_bps') or 0):.1f} bps > {c['max_cost_bps']:g}")
-        elif r.get("expected_bps") is None or r["expected_bps"] < self.min_expected(c, sym):
-            out.update(why=f"очікування {r.get('expected_bps') or 0:+.2f} bps < {self.min_expected(c, sym):+g}")
+        elif r.get("expected_bps") is None or r["expected_bps"] < self.min_expected(c, sym, r):
+            out.update(why=f"очікування {r.get('expected_bps') or 0:+.2f} bps < {self.min_expected(c, sym, r):+g}" + (" (година без бусту)" if r.get("any_side") else ""))
         elif prem is not None and prem < c["min_premium_pct"]:
             out.update(why=f"Premium {prem:.0f}% < {c['min_premium_pct']:g}%")
         elif (sum(x["usd"] for x in p["chunks"]) if p else 0) + chunk > self.book_room(r):
