@@ -82,6 +82,10 @@ class Book:
         return min(bid, ask)
 
 
+SUBSCRIBE_SEC = 20    # a subscription must be confirmed within this
+STATS_IDLE_SEC = 60   # market_stats/all normally comes every second or so
+
+
 class Instance:
     def __init__(self, key: str, cfg: dict):
         self.key = key
@@ -152,7 +156,12 @@ class Instance:
 
     # --- websocket loops -------------------------------------------------
 
-    async def _ws_loop(self, channels: list[str], handler, max_age: float | None = None) -> None:
+    async def _ws_loop(self, channels: list[str], handler, max_age: float | None = None,
+                       max_idle: float | None = None) -> None:
+        """Stream channels to handler, reconnecting on errors. A connection can also be dead while it looks
+        fine: on 27.12.2026 Core came back from an outage, answered pings, but had lost the subscription, and
+        the bot waited on it for good. So the subscription has to be confirmed in SUBSCRIBE_SEC, and a stream
+        that never pauses (max_idle) must keep talking; otherwise connect again."""
         backoff = 1
         while True:
             try:
@@ -161,10 +170,17 @@ class Instance:
                     for ch in channels:
                         await ws.send(json.dumps({"type": "subscribe", "channel": ch}))
                     backoff = 1
-                    started = time.time()
+                    started, confirmed = time.time(), False
                     while True:
-                        raw = await ws.recv(decode=False)   # bytes straight to orjson, no utf-8 str copy
-                        handler(orjson.loads(raw))
+                        wait = max_idle if confirmed else max(started + SUBSCRIBE_SEC - time.time(), 0.01)
+                        try:   # bytes straight to orjson, no utf-8 str copy
+                            raw = await (asyncio.wait_for(ws.recv(decode=False), wait) if wait else ws.recv(decode=False))
+                        except asyncio.TimeoutError:
+                            raise RuntimeError(f"no data for {wait:.0f} s, reconnecting" if confirmed
+                                               else "subscription not confirmed, reconnecting") from None
+                        msg = orjson.loads(raw)
+                        confirmed = confirmed or str(msg.get("type", "")).startswith("subscribed")
+                        handler(msg)
                         if max_age and time.time() - started > max_age:
                             break
             except asyncio.CancelledError:
@@ -214,7 +230,7 @@ class Instance:
             self.on_positions(self)
 
     def tasks(self, symbols: list[str]) -> list:
-        coros = [self._ws_loop(["market_stats/all"], self._on_stats)]
+        coros = [self._ws_loop(["market_stats/all"], self._on_stats, max_idle=STATS_IDLE_SEC)]
         ids = [self.markets[s]["market_id"] for s in symbols if s in self.markets]
         for i in range(0, len(ids), BOOK_CHUNK):
             chans = [f"order_book/{mid}" for mid in ids[i:i + BOOK_CHUNK]]
